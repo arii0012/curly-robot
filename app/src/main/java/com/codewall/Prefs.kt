@@ -79,6 +79,14 @@ class Prefs(ctx: Context, name: String = "cfg") {
     var customA: Float get() = sf("customA", 0.7f); set(v) = pf("customA", v)
     var prevLive: String get() = ss("prevLive", ""); set(v) = ps("prevLive", v)
     var prevStatic: Boolean get() = sb("prevStatic", false); set(v) = pb("prevStatic", v)
+    // неоновая кисть
+    var brushJson: String get() = ss("brushJson", "[]"); set(v) = ps("brushJson", v)
+    var brushOn: Boolean get() = sb("brushOn", true); set(v) = pb("brushOn", v)
+    var brushSpeed: Float get() = sf("brushSpeed", 1f); set(v) = pf("brushSpeed", v)
+    var brushGlow: Float get() = sf("brushGlow", 1f); set(v) = pf("brushGlow", v)
+    var brushParticles: Boolean get() = sb("brushParticles", true); set(v) = pb("brushParticles", v)
+    var brushColor: Int get() = si("brushColor", 0xFFFF2D6F.toInt()); set(v) = pi("brushColor", v)
+    var brushWidth: Float get() = sf("brushWidth", 4f); set(v) = pf("brushWidth", v)
     // 3D-модели
     var modelId: String get() = ss("modelId", "m:0"); set(v) = ps("modelId", v)
     var modelStyle: Int get() = si("modelStyle", 0); set(v) = pi("modelStyle", v)

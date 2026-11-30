@@ -5,18 +5,61 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Unpack app archive
         run: |
           Z=$(ls PoiPaper*.zip 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$Z" ]; then
-            rm -rf app
+            echo "Архив: $Z"
+            rm -rf app/src
             rm -f *.kt AndroidManifest.xml colors.xml strings.xml wallpaper.xml ic_avatar.xml ic_fg.xml ic_launcher.xml
             unzip -oq "$Z"
           fi
+
+      - name: Ensure app build file exists
+        run: |
+          if [ ! -f app/build.gradle.kts ]; then
+            echo "app/build.gradle.kts не найден, создаю стандартный"
+            mkdir -p app
+            cat > app/build.gradle.kts <<'GRADLE'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.codewall"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.codewall"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 10
+                  versionName = "3.0-stage3"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          GRADLE
+          fi
+
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v3
         with: { gradle-version: "8.9" }
       - run: gradle assembleDebug
+
+      - name: Name the APK poipaper.apk
+        run: |
+          APK=$(find app/build/outputs/apk -name '*.apk' | head -n 1)
+          echo "Найден: $APK"
+          mkdir -p dist
+          cp "$APK" dist/poipaper.apk
+          ls -la dist
+
       - uses: actions/upload-artifact@v4
-        with: { name: PoiPaper-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with:
+          name: poipaper
+          path: dist/poipaper.apk

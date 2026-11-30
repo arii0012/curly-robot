@@ -106,6 +106,7 @@ class CodeWallpaperService : WallpaperService() {
         override fun onCreate(sh: SurfaceHolder) {
             super.onCreate(sh)
             setTouchEventsEnabled(true)
+            renderer.onReady = { h.post { wake() } }
             prefs.sp.registerOnSharedPreferenceChangeListener(this)
             val f = IntentFilter()
             f.addAction(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_USER_PRESENT)

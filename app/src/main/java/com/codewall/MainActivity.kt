@@ -34,6 +34,11 @@ class MainActivity : Activity() {
     private var wsub = 0
     private var editing = -1
     private var dest = 0
+    private var fsub = 0
+    private var pendingImg = -1
+    private var genType = 2
+    private var genN = 5
+    private var genK = 45
     private var started = false
     private var awaitingInstall = false
     private lateinit var rootFrame: FrameLayout
@@ -339,7 +344,7 @@ class MainActivity : Activity() {
     private fun pageDesign() {
         previewCard(0.26f)
         val a = vbox()
-        ui.seg(content, listOf("Сцена", "Фигуры", "Цвет", "Движение", "Место", "Эффекты", "Пара", "Тонко", "Батарея"), sub) { i -> sub = i; fillDesign(a) }
+        ui.seg(content, listOf("Сцена", "Фигуры", "Цвет", "Движение", "Место", "Эффекты", "Пара", "Тонко", "Батарея", "Кисть"), sub) { i -> sub = i; fillDesign(a) }
         content.addView(a)
         fillDesign(a)
     }
@@ -347,7 +352,7 @@ class MainActivity : Activity() {
     private fun fillDesign(a: LinearLayout) {
         a.removeAllViews()
         if (sub != 6) r.setLocked(false, false)
-        when (sub) { 0 -> dsScene(a); 1 -> dsFigures(a); 2 -> dsColor(a); 3 -> dsMotion(a); 4 -> dsPlace(a); 5 -> dsFx(a); 6 -> dsPair(a); 7 -> dsFine(a); else -> dsBattery(a) }
+        when (sub) { 0 -> dsScene(a); 1 -> dsFigures(a); 2 -> dsColor(a); 3 -> dsMotion(a); 4 -> dsPlace(a); 5 -> dsFx(a); 6 -> dsPair(a); 7 -> dsFine(a); 8 -> dsBattery(a); else -> dsBrush(a) }
     }
 
     private fun dsScene(a: LinearLayout) {
@@ -464,16 +469,11 @@ class MainActivity : Activity() {
                 if (dest == 1 && p.shapeB.isNotEmpty()) ui.btn(it, "УБРАТЬ ФИГУРУ 2", false) { p.shapeB = ""; fillDesign(a) }
             }
             if (p.scene == 0 || p.target == 1) {
-                val names = Shapes.NAMES
-                var s = 0
-                while (s < names.size) {
-                    val part = names.subList(s, minOf(s + 4, names.size))
-                    val cur = curId()
-                    var sel = -1
-                    for (k in part.indices) if (cur == "b:" + (s + k)) sel = k
-                    val base = s
-                    ui.chips(it, part, sel) { k -> setId("b:" + (base + k)); fillDesign(a) }
-                    s += 4
+                ui.seg(it, listOf("Классика", "Новые", "Конструктор"), fsub) { i -> fsub = i; fillDesign(a) }
+                when (fsub) {
+                    0 -> flipGrid(it, a, Shapes.NAMES.mapIndexed { i, n -> n to "b:$i" }, "?")
+                    1 -> flipGrid(it, a, ShapeGen.PRESETS.map { pr -> pr.first to ("g:" + pr.second) }, "✦")
+                    else -> constructorUi(it, a)
                 }
             }
         }
@@ -506,6 +506,113 @@ class MainActivity : Activity() {
                 ui.prompt("Текст фигуры", "до 14 символов", "POI") { t -> if (t.isNotEmpty()) { setId("t:" + t.take(14)); fillDesign(a) } }
             }
         }
+    }
+
+    /** Карточки-«перевороты»: спереди только название, по нажатию карточка переворачивается и фигура применяется. */
+    private fun flipGrid(c: LinearLayout, a: LinearLayout, all: List<Pair<String, String>>, glyph: String) {
+        var query = ""
+        val grid = vbox()
+        fun fill() {
+            grid.removeAllViews()
+            val items = all.filter { query.isEmpty() || it.first.contains(query, true) }
+            var i = 0
+            while (i < items.size) {
+                val row = LinearLayout(this)
+                for (k in 0..2) {
+                    if (i + k >= items.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)); continue }
+                    val item = items[i + k]
+                    val card = FlipCard(this, ui, item.first, glyph, { Shapes.shapeBitmap(this, item.second) }, curId() == item.second)
+                    card.setOnClickListener { ui.hap(card); setId(item.second); card.flip { fillDesign(a) } }
+                    row.addView(card, LinearLayout.LayoutParams(0, ui.dp(92), 1f).apply { marginEnd = ui.dp(8); bottomMargin = ui.dp(8) })
+                }
+                grid.addView(row)
+                i += 3
+            }
+        }
+        ui.field(c, "Поиск фигур…", "") { q -> query = q.trim(); fill() }
+        c.addView(grid)
+        fill()
+    }
+
+    private fun applyGen() {
+        val t = ShapeGen.TYPES[genType]
+        setId("g:" + t.key + ":" + genN + ":" + genK)
+    }
+
+    private fun constructorUi(c: LinearLayout, a: LinearLayout) {
+        val t = ShapeGen.TYPES[genType]
+        ui.seg(c, ShapeGen.TYPES.map { it.name }, genType) { i ->
+            genType = i
+            val tt = ShapeGen.TYPES[i]
+            genN = tt.pDef; genK = tt.kDef
+            applyGen(); fillDesign(a)
+        }
+        if (t.hasN) ui.slider(c, t.pName, t.pMin.toFloat(), t.pMax.toFloat(), genN.toFloat(), { v -> "" + v.toInt() }) { v -> genN = v.toInt(); applyGen() }
+        if (t.hasK) ui.slider(c, t.kName, t.kMin.toFloat(), t.kMax.toFloat(), genK.toFloat(), { v -> "" + v.toInt() }) { v -> genK = v.toInt(); applyGen() }
+        ui.btn(c, "ПРИМЕНИТЬ ФИГУРУ", true) { applyGen(); fillDesign(a) }
+        ui.btn(c, "СОХРАНИТЬ В «МОИ ФИГУРЫ»", false) {
+            val spec = t.key + ":" + genN + ":" + genK
+            ui.prompt("Название фигуры", "например: Моя звезда", ShapeGen.nameOf(spec)) { nm ->
+                if (nm.isNotEmpty()) { Shapes.save(this, nm.take(24), ShapeGen.mask(spec)); fillDesign(a) }
+            }
+        }
+    }
+
+    private fun dsBrush(a: LinearLayout) {
+        val n = try { val o = NeonBrush(); o.load(p.brushJson); o.strokes.size } catch (e: Exception) { 0 }
+        ui.card(a, "", "Неоновая кисть").let { c ->
+            ui.btn(c, "РИСОВАТЬ НА ОБОЯХ" + (if (n > 0) " ($n)" else ""), true) { startActivity(Intent(this, BrushActivity::class.java)) }
+            ui.toggle(c, "Показывать рисунок", p.brushOn) { v -> p.brushOn = v }
+            ui.slider(c, "скорость импульсов", 0.2f, 3f, p.brushSpeed) { v -> p.brushSpeed = v }
+            ui.slider(c, "свечение", 0.3f, 2f, p.brushGlow) { v -> p.brushGlow = v }
+            ui.toggle(c, "Частицы за импульсами", p.brushParticles) { v -> p.brushParticles = v }
+            if (n > 0) ui.btn(c, "СТЕРЕТЬ РИСУНОК", false) { p.brushJson = "[]"; fillDesign(a) }
+        }
+    }
+
+    private fun pickImage(idx: Int) {
+        pendingImg = idx
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE); i.type = "image/*"
+        startActivityForResult(i, 9)
+    }
+
+    private fun handleImagePick(uri: Uri) {
+        val idx = pendingImg
+        Thread {
+            try {
+                val name = ImageStore.save(this, uri)
+                runOnUiThread {
+                    val wl = Widgets.load(p)
+                    if (idx in wl.indices) {
+                        val sh = wl[idx].text.split(';').getOrElse(1) { "" }
+                        wl[idx].text = "$name;$sh"
+                        Widgets.save(p, wl)
+                    }
+                    ui.toast("Картинка добавлена")
+                    showTab(tab)
+                }
+            } catch (e: ModelException) {
+                runOnUiThread { ui.toast(e.message ?: "Не удалось открыть картинку") }
+            } catch (e: Throwable) {
+                CrashLog.add(this, "Импорт картинки", e)
+                runOnUiThread { ui.toast("Не удалось открыть картинку") }
+            }
+        }.start()
+    }
+
+    private fun pickShape(wl: MutableList<Wdg>, idx: Int, a: LinearLayout) {
+        val names = ArrayList<String>(); val ids = ArrayList<String>()
+        names.add("Без маски (прямоугольник)"); ids.add("")
+        for (i in Shapes.NAMES.indices) { names.add(Shapes.NAMES[i]); ids.add("b:$i") }
+        for (pr in ShapeGen.PRESETS) { names.add(pr.first); ids.add("g:" + pr.second) }
+        for (f in Shapes.list(this)) { names.add("★ " + f.second); ids.add(f.first) }
+        AlertDialog.Builder(this).setTitle("Форма для фото").setItems(names.toTypedArray()) { _, k ->
+            val w = wl[idx]
+            w.text = w.text.split(';')[0] + ";" + ids[k]
+            Widgets.save(p, wl)
+            fillWidget(a, wl, idx)
+        }.show()
     }
 
     private fun dsColor(a: LinearLayout) {
@@ -658,6 +765,7 @@ class MainActivity : Activity() {
             if (wl.size < Widgets.MAX) ui.btn(c, "+ ДОБАВИТЬ ВИДЖЕТ", true) {
                 AlertDialog.Builder(this).setTitle("Тип виджета").setItems(Widgets.TYPES.toTypedArray()) { _, k ->
                     wl.add(Widgets.make(k, p.colorInt, wl.size)); Widgets.save(p, wl); editing = wl.size - 1; wsub = 0; showTab(2)
+                    if (k == 13) pickImage(wl.size - 1)
                 }.show()
             }
             if (wl.isNotEmpty()) ui.btn(c, "ПЕРЕМЕСТИТЬ ПАЛЬЦЕМ", false) { startActivity(Intent(this, LayoutActivity::class.java)) }
@@ -697,11 +805,12 @@ class MainActivity : Activity() {
                 twoRows(a, Widgets.ANIMS, w.anim) { i -> w.anim = i; save(); fillWidget(a, wl, idx) }
                 twoRows(a, Widgets.FONTS, w.font) { i -> w.font = i; save(); fillWidget(a, wl, idx) }
                 twoRows(a, Widgets.FX, w.fx) { i -> w.fx = i; save(); fillWidget(a, wl, idx) }
+                if (w.type == 13) twoRows(a, ImageFx.EFFECTS, w.ex) { i -> w.ex = i; save(); fillWidget(a, wl, idx) }
             }
             1 -> {
                 ui.swatches(a, Prefs.PALETTE, Prefs.PALETTE.indexOf(w.color)) { i -> w.color = Prefs.PALETTE[i]; save(); fillWidget(a, wl, idx) }
                 ui.swatches(a, Prefs.PALETTE2, Prefs.PALETTE2.indexOf(w.color)) { i -> w.color = Prefs.PALETTE2[i]; save(); fillWidget(a, wl, idx) }
-                if (w.fx == 3) ui.swatches(a, Prefs.PALETTE, Prefs.PALETTE.indexOf(w.color2)) { i -> w.color2 = Prefs.PALETTE[i]; save(); fillWidget(a, wl, idx) }
+                if (w.fx == 3 || w.type == 13 || w.type == 14) ui.swatches(a, Prefs.PALETTE, Prefs.PALETTE.indexOf(w.color2)) { i -> w.color2 = Prefs.PALETTE[i]; save(); fillWidget(a, wl, idx) }
                 ui.slider(a, "прозрачность", 0.2f, 1f, w.op, { v -> pct(v) }) { v -> w.op = v; save() }
                 ui.toggle(a, "Свечение", w.glow) { v -> w.glow = v; save() }
                 ui.chips(a, Widgets.PLATES, w.plate) { i -> w.plate = i; save() }
@@ -713,6 +822,16 @@ class MainActivity : Activity() {
                 ui.slider(a, "по вертикали", 0f, 1f, w.y, { v -> pct(v) }) { v -> w.y = v; save() }
                 if (w.type == 3) ui.field(a, "Текст", w.text) { s -> w.text = s.take(80); save() }
                 if (w.type == 12) ui.field(a, "Бегущий текст", w.text) { s -> w.text = s.take(80); save() }
+                if (w.type == 13) {
+                    ui.btn(a, "ВЫБРАТЬ ДРУГОЕ ФОТО", false) { pickImage(idx) }
+                    val shapeId = w.text.split(';').getOrElse(1) { "" }
+                    ui.btn(a, "ФОРМА: " + (if (shapeId.isEmpty()) "без маски" else Shapes.nameOf(shapeId)), true) { pickShape(wl, idx, a) }
+                }
+                if (w.type == 14) {
+                    ui.field(a, "Текст", w.text) { s -> w.text = s.take(40); save() }
+                    ui.slider(a, "изгиб по дуге", -180f, 180f, w.pa, { v -> "" + v.toInt() + "°" }) { v -> w.pa = v; save() }
+                    ui.slider(a, "3D-тень (глубина)", 0f, 1f, w.pb, { v -> pct(v) }) { v -> w.pb = v; save() }
+                }
                 if (w.type == 7) {
                     val parts = w.text.split(';')
                     val date = parts[0]
@@ -911,6 +1030,7 @@ class MainActivity : Activity() {
                 startActivityForResult(i, 5)
             }
             2 -> importFile(uri)
+            9 -> handleImagePick(uri)
             8 -> ModelImport(this, ui, p) { showTab(tab) }.fromUri(uri)
             3 -> {
                 val data = pendingBytes

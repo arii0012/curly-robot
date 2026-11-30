@@ -157,6 +157,45 @@ object Shapes {
     }
 
     fun builtIn(i: Int): Mask {
+        val bmp = builtinBitmap(i)
+        val (on, rows) = bitmapToOn(bmp, false, 90); bmp.recycle()
+        return Mask(rows, on)
+    }
+
+    /** Фигура как картинка с прозрачностью (белый силуэт): нужна для масок фото. */
+    fun shapeBitmap(ctx: Context, id: String): Bitmap? = try {
+        when {
+            id.startsWith("b:") -> builtinBitmap((id.substring(2).toIntOrNull() ?: 0).coerceIn(0, NAMES.size - 1))
+            id.startsWith("g:") -> ShapeGen.bitmap(id.substring(2))
+            id.startsWith("t:") -> textBitmap(id.substring(2))
+            id.startsWith("f:") -> resolve(ctx, id)?.let { maskBitmap(it) }
+            else -> null
+        }
+    } catch (e: Exception) { null }
+
+    private fun textBitmap(text: String): Bitmap {
+        val t = text.take(14).ifEmpty { "POI" }
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG)
+        tp.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); tp.textSize = 120f; tp.color = Color.WHITE
+        val w = max(60, tp.measureText(t).toInt() + 24)
+        val bmp = Bitmap.createBitmap(w, 170, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).drawText(t, 12f, 125f, tp)
+        return bmp
+    }
+
+    private fun maskBitmap(m: Mask): Bitmap {
+        val cw = 6; val ch = 8
+        val bmp = Bitmap.createBitmap(m.cols * cw, m.rows * ch, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint()
+        p.color = Color.WHITE
+        for (r in 0 until m.rows) for (x in 0 until m.cols) if (m.on[r * m.cols + x])
+            c.drawRect((x * cw).toFloat(), (r * ch).toFloat(), ((x + 1) * cw).toFloat(), ((r + 1) * ch).toFloat(), p)
+        return bmp
+    }
+
+    /** Встроенная фигура как белый силуэт на прозрачном фоне, 200×220. */
+    fun builtinBitmap(i: Int): Bitmap {
         val bmp = Bitmap.createBitmap(200, 220, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -273,8 +312,7 @@ object Shapes {
                 c.drawOval(RectF(76f, 70f, 124f, 136f), clear)
             }
         }
-        val (on, rows) = bitmapToOn(bmp, false, 90); bmp.recycle()
-        return Mask(rows, on)
+        return bmp
     }
 
     fun fromText(text: String): Mask {
@@ -297,6 +335,7 @@ object Shapes {
             when {
                 id.startsWith("b:") -> builtIn(id.substring(2).toIntOrNull()?.coerceIn(0, NAMES.size - 1) ?: 0)
                 id.startsWith("m:") -> tmp[id]
+                id.startsWith("g:") -> ShapeGen.mask(id.substring(2))
                 id.startsWith("t:") -> fromText(id.substring(2))
                 id.startsWith("f:") -> {
                     val f = File(dir(ctx), File(id.substring(2)).name)
@@ -309,6 +348,7 @@ object Shapes {
 
     fun nameOf(id: String): String = when {
         id.startsWith("b:") -> NAMES.getOrElse(id.substring(2).toIntOrNull() ?: 0) { "Фигура" }
+        id.startsWith("g:") -> ShapeGen.nameOf(id.substring(2))
         id.startsWith("t:") -> id.substring(2)
         else -> "Моя фигура"
     }

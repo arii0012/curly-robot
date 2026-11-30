@@ -47,6 +47,10 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     }
 
     var parX = 0.5f
+    /** Рисовать ли неоновую кисть (редактор кисти рисует её сам). */
+    var showBrush = true
+    /** Вызывается из фонового потока, когда готова обработанная картинка. */
+    var onReady: (() -> Unit)? = null
     private var lastScale = 1f
     /** Среднее время подготовки кадра, мс (для индикатора нагрузки). */
     val frameMs: Float get() = ema
@@ -214,6 +218,11 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
             if (prog <= 0.001f) layer(c, w, h, vt, lockSc, sc, cx, cy, col, 1f)
             else { layer(c, w, h, vt, lockSc, sc, cx, cy, col, 1f - prog); layer(c, w, h, vt, home, sc, cx, cy, col, prog) }
         } else layer(c, w, h, vt, home, sc, cx, cy, col, 1f)
+        if (showBrush && prefs.brushOn) {
+            val js = prefs.brushJson
+            if (js != neonSrc) { neon.load(js); neonSrc = js }
+            neon.draw(c, w, h, t, prefs.brushSpeed, prefs.brushGlow, prefs.brushParticles)
+        }
         val dim = (((1f - br) * 255f).toInt() + (if (prefs.night && isNight) 110 else 0)).coerceIn(0, 235)
         if (dim > 0) c.drawColor(dim shl 24)
         val wa = if (pair && !prefs.lockWidgets) k.coerceIn(0f, 1f) else 1f
@@ -387,7 +396,10 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     private val fonts = arrayOf(
         Typeface.create(Typeface.MONOSPACE, Typeface.BOLD), Typeface.create("sans-serif-thin", Typeface.NORMAL),
         Typeface.create("sans-serif-black", Typeface.NORMAL), Typeface.create(Typeface.SERIF, Typeface.BOLD),
-        Typeface.create("cursive", Typeface.NORMAL)
+        Typeface.create("cursive", Typeface.NORMAL),
+        Typeface.create("sans-serif-condensed", Typeface.BOLD), Typeface.create("casual", Typeface.NORMAL),
+        Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC), Typeface.create("sans-serif-light", Typeface.NORMAL),
+        Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC)
     )
     private val path = Path()
     private val rect = RectF()
@@ -484,6 +496,8 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
             9 -> { hw = u * 2f; hh2 = u * 1.2f }
             11 -> { hw = u * 3.2f; hh2 = u * 0.6f }
             12 -> { hw = u * 4.5f; hh2 = u * 0.7f }
+            13 -> { hw = u * 2.1f; hh2 = u * 2.1f }
+            14 -> { hw = u * (0.42f * max(4, wd.text.length) + 0.8f); hh2 = u * 1.0f }
             else -> { hw = u * 3.6f; hh2 = u * 1.1f }
         }
         pz[0] = hw; pz[1] = hh2
@@ -681,6 +695,8 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
                 val x = (curW + tw / 2) - ((t * u * 3f) % (curW + tw)) - curW * wd.x
                 txt(c, s, x, u * 0.3f)
             }
+            13 -> imageWidget(c, u, wd)
+            14 -> artText(c, t, u, wd, col)
             else -> {
                 val q = Widgets.QUOTES[dayIdx % Widgets.QUOTES.size]
                 var cut = q.indexOf(' ', q.length / 2)
@@ -690,6 +706,157 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
                 if (cut < q.length) txt(c, typed(q.substring(cut + 1), wd, t), 0f, u * 0.6f)
             }
         }
+    }
+
+    // ---------- Неоновая кисть, картинки и текст-арт ----------
+    private val neon = NeonBrush()
+    private var neonSrc = ""
+    private class ImgEntry { @Volatile var bmp: Bitmap? = null }
+    private val imgs = LinkedHashMap<String, ImgEntry>(16, 0.75f, true)
+    private val imgExec: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val imgP = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var artSh: LinearGradient? = null
+    private var artKey = 0L
+    private val artM = Matrix()
+
+    /** Готовая картинка виджета из кэша. Если её ещё нет, запускает обработку в фоне и возвращает null. */
+    private fun imageFor(wd: Wdg): Bitmap? {
+        val parts = wd.text.split(';')
+        val file = parts[0]
+        if (file.isEmpty()) return null
+        val shape = parts.getOrElse(1) { "" }
+        val key = file + "|" + shape + "|" + wd.style + "|" + wd.ex + "|" + wd.color + "|" + wd.color2
+        val e = imgs[key]
+        if (e != null) return e.bmp
+        if (imgs.size >= 8) { val iter = imgs.entries.iterator(); if (iter.hasNext()) { iter.next(); iter.remove() } }
+        val ent = ImgEntry()
+        imgs[key] = ent
+        val fit = wd.style; val ex = wd.ex; val c1 = wd.color; val c2 = wd.color2
+        imgExec.execute {
+            try {
+                val src = ImageStore.load(ctx, file)
+                if (src != null) {
+                    val mask = if (shape.isEmpty()) null else Shapes.shapeBitmap(ctx, shape)
+                    ent.bmp = ImageFx.render(src, 512, fit, ex, mask, c1, c2)
+                    mask?.recycle()
+                    src.recycle()
+                }
+            } catch (t: Throwable) { CrashLog.add(ctx, "Обработка картинки", t) }
+            onReady?.invoke()
+        }
+        return null
+    }
+
+    private fun imageWidget(c: Canvas, u: Float, wd: Wdg) {
+        val bmp = imageFor(wd)
+        if (bmp == null) {
+            sp2.strokeWidth = u * 0.06f; sp2.alpha = 120
+            rect.set(-u * 1.6f, -u * 1.6f, u * 1.6f, u * 1.6f)
+            c.drawRoundRect(rect, u * 0.3f, u * 0.3f, sp2)
+            return
+        }
+        val sc = u * 4f / max(bmp.width, bmp.height)
+        val hw = bmp.width * sc / 2f; val hh2 = bmp.height * sc / 2f
+        rect.set(-hw, -hh2, hw, hh2)
+        c.drawBitmap(bmp, null, rect, imgP)
+    }
+
+    private fun artShader(wd: Wdg, col: Int, u: Float, t: Float): Shader? {
+        val c2 = wd.color2
+        val key = (col.toLong() shl 32) xor (c2.toLong() and 0xFFFFFFFFL) xor (u.toLong() shl 8) xor (wd.style * 7919L)
+        when (wd.style) {
+            1 -> {
+                if (artSh == null || artKey != key) { artSh = LinearGradient(0f, -u * 1.4f, 0f, u * 0.4f, col, c2, Shader.TileMode.CLAMP); artKey = key }
+                return artSh
+            }
+            2 -> {
+                if (artSh == null || artKey != key) {
+                    artSh = LinearGradient(0f, 0f, u * 4f, 0f, intArrayOf(col, c2, mix(col, 0.7f), col), null, Shader.TileMode.MIRROR)
+                    artKey = key
+                }
+                artM.setTranslate(t * u * 2f, 0f)
+                artSh?.setLocalMatrix(artM)
+                return artSh
+            }
+            3 -> {
+                if (artSh == null || artKey != key) {
+                    artSh = LinearGradient(0f, 0f, u * 0.5f, u * 0.5f, intArrayOf(col, col, c2, c2), floatArrayOf(0f, 0.5f, 0.5f, 1f), Shader.TileMode.REPEAT)
+                    artKey = key
+                }
+                return artSh
+            }
+        }
+        return null
+    }
+
+    private fun artPass(c: Canvas, s: String, curved: Boolean, dx: Float, dy: Float) {
+        c.save()
+        c.translate(dx, dy)
+        if (curved) {
+            val keep = wp.textAlign
+            wp.textAlign = Paint.Align.LEFT
+            c.drawTextOnPath(s, path, 0f, 0f, wp)
+            wp.textAlign = keep
+        } else c.drawText(s, 0f, 0f, wp)
+        c.restore()
+    }
+
+    /** Буквы по очереди меняют размер: «волна» или «док» (как лупа в macOS). */
+    private fun artLetters(c: Canvas, t: Float, u: Float, wd: Wdg, col: Int, s: String, tw: Float) {
+        val n = s.length
+        if (n == 0) return
+        val cw = tw / n
+        val focus = (sin(t * 1.2f) * 0.5f + 0.5f) * (n - 1)
+        wp.color = col; wp.alpha = 255; wp.shader = null
+        for (i in 0 until n) {
+            val d = i - focus
+            val sc = if (wd.style == 4) 1f + 0.35f * sin(t * 3f + i * 0.6f) else 1f + 0.9f * exp(-(d * d) / 2.2f)
+            c.save()
+            c.translate((i - (n - 1) / 2f) * cw * (if (wd.style == 5) 1.1f else 1f), u * 0.5f)
+            c.scale(sc, sc)
+            c.drawText(s.substring(i, i + 1), 0f, 0f, wp)
+            c.restore()
+        }
+    }
+
+    /** Текст-арт: изгиб по дуге, 3D-выдавливание, тень/эхо/контур, шейдерная заливка. */
+    private fun artText(c: Canvas, t: Float, u: Float, wd: Wdg, col: Int) {
+        val s = typed(wd.text.ifEmpty { "PoiPaper" }, wd, t)
+        wp.textSize = u * 1.4f
+        wp.shader = null
+        val tw = max(1f, wp.measureText(s))
+        if (wd.style >= 4) { artLetters(c, t, u, wd, col, s, tw); return }
+        val arc = wd.pa
+        val curved = abs(arc) > 2f
+        var shiftY = u * 0.5f
+        if (curved) {
+            val sweep = min(abs(arc), 300f)
+            val rr = tw / Math.toRadians(sweep.toDouble()).toFloat()
+            path.reset()
+            if (arc > 0f) { rect.set(-rr, 0f, rr, 2f * rr); path.addArc(rect, 270f - sweep / 2f, sweep) }
+            else { rect.set(-rr, -2f * rr, rr, 0f); path.addArc(rect, 90f + sweep / 2f, -sweep) }
+            val half = Math.toRadians(sweep / 2.0)
+            shiftY = (if (arc > 0f) -1f else 1f) * rr * (1f - cos(half).toFloat()) / 2f + u * 0.5f
+        }
+        c.save()
+        c.translate(0f, shiftY)
+        if (wd.fx == 2) { wp.color = Color.BLACK; wp.alpha = 120; artPass(c, s, curved, u * 0.14f, u * 0.16f) }
+        if (wd.fx == 4) for (k in 2 downTo 1) { wp.color = col; wp.alpha = 70; artPass(c, s, curved, k * u * 0.08f, k * u * 0.08f) }
+        val depth = (wd.pb * 14f).toInt()
+        if (depth > 0) {
+            val dark = Color.rgb((Color.red(col) * 0.38f).toInt(), (Color.green(col) * 0.38f).toInt(), (Color.blue(col) * 0.38f).toInt())
+            for (k in depth downTo 1) { wp.color = dark; artPass(c, s, curved, k * u * 0.035f, k * u * 0.045f) }
+        }
+        if (wd.fx == 1) {
+            wp.style = Paint.Style.STROKE; wp.strokeWidth = u * 0.16f; wp.color = Color.BLACK
+            artPass(c, s, curved, 0f, 0f)
+            wp.style = Paint.Style.FILL
+        }
+        wp.color = col; wp.alpha = 255
+        wp.shader = artShader(wd, col, u, t)
+        artPass(c, s, curved, 0f, 0f)
+        wp.shader = null
+        c.restore()
     }
 
     private fun clock(c: Canvas, t: Float, u: Float, wd: Wdg, col: Int) {
