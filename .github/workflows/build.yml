@@ -1,5 +1,6 @@
 name: Build APK
 on: [push, workflow_dispatch]
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -46,20 +47,52 @@ jobs:
           fi
 
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v3
-        with: { gradle-version: "8.9" }
-      - run: gradle assembleDebug
+        with:
+          distribution: temurin
+          java-version: 17
 
-      - name: Name the APK poipaper.apk
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK (retry transient dependency errors)
+        shell: bash
         run: |
-          APK=$(find app/build/outputs/apk -name '*.apk' | head -n 1)
-          echo "Найден: $APK"
+          for attempt in 1 2 3 4 5; do
+            echo "Gradle build attempt $attempt/5"
+            if gradle --no-daemon --max-workers=2 assembleDebug; then
+              echo "Gradle build succeeded."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 20))
+              echo "Build failed. Waiting ${delay}s before retry..."
+              sleep "$delay"
+            fi
+          done
+
+          echo "Gradle build failed after 5 attempts."
+          exit 1
+
+      - name: Find and name the APK
+        shell: bash
+        run: |
+          echo "Searching the workspace for APK files..."
+          find . -type f -name "*.apk" -print
+          APK_PATH="$(find . -type f -name "*.apk" -print -quit)"
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::Gradle finished, but no APK file was found."
+            exit 1
+          fi
+          echo "Found APK: $APK_PATH"
           mkdir -p dist
-          cp "$APK" dist/poipaper.apk
+          cp "$APK_PATH" dist/poipaper.apk
           ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: poipaper
           path: dist/poipaper.apk
+          if-no-files-found: error
+          compression-level: 0
