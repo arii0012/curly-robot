@@ -1,5 +1,6 @@
 package com.codewall
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,6 +9,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -16,13 +18,15 @@ import kotlin.math.sqrt
 
 /**
  * Рендер 3D-модели на Canvas без OpenGL: проекция вершин, отсечение невидимых граней, сортировка по глубине,
- * освещение по сглаженным нормалям. Стили: 0 объём, 1 каркас, 2 голограмма, 3 X-Ray, 4 стекло, 5 глина.
- * Все буферы создаются при сборке модели, в кадре новых объектов нет.
+ * освещение по сглаженным нормалям.
+ * Стили: 0 объём, 1 каркас, 2 голограмма, 3 X-Ray, 4 стекло, 5 глина, 6 пиксели, 7 точки.
+ * Все буферы создаются при сборке модели, в кадре новых больших объектов нет.
  */
 class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
     private var prep: Prepared? = null
     private var yaw = 0.6f
     private var pitch = 0.3f
+    private var tumble = 0f
     private var vYaw = 0f
     private var vPitch = 0f
     private var tiltX = 0f
@@ -40,14 +44,22 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
     private var rnz = FloatArray(0)
     private var keys = LongArray(0)
     private var edgeBuf = FloatArray(0)
+    private var dotN = FloatArray(0)
+    private var dotM = FloatArray(0)
+    private var dotF = FloatArray(0)
     private val scanBuf = FloatArray(160)
     private val path = Path()
     private val rect = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val glowP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pixPaint = Paint()
+    private val hsvT = FloatArray(3)
     private var glowSh: RadialGradient? = null
     private var glowKey = 0
+    private var pixBmp: Bitmap? = null
+    private var pixCanvas: Canvas? = null
+    private var pixPx = IntArray(0)
 
     /** Собирает модель под текущее качество: упрощает до бюджета треугольников и готовит нормали и рёбра. */
     fun build() {
@@ -59,7 +71,10 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
         val p = m.prepare()
         prep = p
         val vc = m.vertCount; val tc = m.triCount
-        if (rx.size != vc) { rx = FloatArray(vc); ry = FloatArray(vc); pz = FloatArray(vc); px = FloatArray(vc); py = FloatArray(vc) }
+        if (rx.size != vc) {
+            rx = FloatArray(vc); ry = FloatArray(vc); pz = FloatArray(vc); px = FloatArray(vc); py = FloatArray(vc)
+            dotN = FloatArray(vc * 2); dotM = FloatArray(vc * 2); dotF = FloatArray(vc * 2)
+        }
         if (rnx.size != tc) { rnx = FloatArray(tc); rny = FloatArray(tc); rnz = FloatArray(tc); keys = LongArray(tc) }
         edgeBuf = FloatArray(p.edges.size * 2)
     }
@@ -84,23 +99,64 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
 
     fun draw(c: Canvas, w: Float, h: Float, t: Float, cyFrac: Float) {
         val pr = prep ?: return
-        val m = pr.mesh
-        val style = prefs.modelStyle.coerceIn(0, 5)
+        val style = prefs.modelStyle.coerceIn(0, 7)
         val dt = if (lastT < 0f) 0f else (t - lastT).coerceIn(0f, 0.1f)
         lastT = t
         yaw += (prefs.modelSpin * 0.8f + vYaw) * dt
         vYaw *= max(0f, 1f - 3f * dt)
         pitch = (pitch + vPitch * dt).coerceIn(-1.3f, 1.3f)
         vPitch *= max(0f, 1f - 3f * dt)
+        tumble += prefs.modelTumble * 1.1f * dt
         val kk = min(1f, dt * 8f)
         tiltX += (tgtX - tiltX) * kk
         tiltY += (tgtY - tiltY) * kk
+        if (style == 6) drawPixels(c, w, h, t, cyFrac, pr) else render(c, w, h, t, cyFrac, pr, style)
+    }
+
+    /** Пиксельный стиль: модель рисуется в крошечную картинку, цвета огрубляются, затем картинка растягивается без сглаживания. */
+    private fun drawPixels(c: Canvas, w: Float, h: Float, t: Float, cyFrac: Float, pr: Prepared) {
+        val pw = 72
+        val ph = max(8, (72f * h / w).toInt())
+        var b = pixBmp
+        if (b == null || b.width != pw || b.height != ph) {
+            b?.recycle()
+            b = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+            pixBmp = b; pixCanvas = Canvas(b); pixPx = IntArray(pw * ph)
+        }
+        b.eraseColor(0)
+        render(pixCanvas!!, pw.toFloat(), ph.toFloat(), t, cyFrac, pr, 0)
+        b.getPixels(pixPx, 0, pw, 0, 0, pw, ph)
+        for (i in pixPx.indices) {
+            val p0 = pixPx[i]
+            if ((p0 ushr 24) < 110) pixPx[i] = 0
+            else pixPx[i] = Color.rgb(((p0 shr 16) and 255) / 51 * 51, ((p0 shr 8) and 255) / 51 * 51, (p0 and 255) / 51 * 51)
+        }
+        b.setPixels(pixPx, 0, pw, 0, 0, pw, ph)
+        rect.set(0f, 0f, w, h)
+        c.drawBitmap(b, null, rect, pixPaint)
+    }
+
+    private fun drawDots(c: Canvas, vc: Int, s: Float, base: Int) {
+        var nn = 0; var nm = 0; var nf = 0
+        for (i in 0 until vc) {
+            val z = pz[i]
+            if (z > 0.3f) { dotN[nn++] = px[i]; dotN[nn++] = py[i] }
+            else if (z < -0.3f) { dotF[nf++] = px[i]; dotF[nf++] = py[i] }
+            else { dotM[nm++] = px[i]; dotM[nm++] = py[i] }
+        }
+        edgeP.color = (base and 0x00FFFFFF) or 0x5A000000; edgeP.strokeWidth = s * 0.012f; c.drawPoints(dotF, 0, nf, edgeP)
+        edgeP.color = (base and 0x00FFFFFF) or 0xAA000000.toInt(); edgeP.strokeWidth = s * 0.018f; c.drawPoints(dotM, 0, nm, edgeP)
+        edgeP.color = (mixc(base, Color.WHITE, 0.55f) and 0x00FFFFFF) or 0xFF000000.toInt(); edgeP.strokeWidth = s * 0.026f; c.drawPoints(dotN, 0, nn, edgeP)
+    }
+
+    private fun render(c: Canvas, w: Float, h: Float, t: Float, cyFrac: Float, pr: Prepared, style: Int) {
+        val m = pr.mesh
         val yw = yaw + tiltX * 0.8f
         val cyw = cos(yw); val syw = sin(yw)
-        val pt = pitch + tiltY * 0.6f
+        val pt = pitch + tumble + tiltY * 0.6f
         val cp = cos(pt); val sp = sin(pt)
         val cx = w / 2f; val cy = h * cyFrac
-        val s = min(w, h * 0.95f) * 0.30f
+        val s = min(w, h * 0.95f) * 0.30f * prefs.modelScale
         val cam = 3.6f
         val vc = m.vertCount; val tc = m.triCount
         val v = m.v
@@ -114,7 +170,6 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
             rx[i] = x1; ry[i] = y2; pz[i] = z2
             px[i] = cx + x1 * s * f; py[i] = cy - y2 * s * f
         }
-        // свет в пространстве камеры; сдвигается при наклоне телефона
         val la = prefs.modelLight + tiltX * 0.9f
         var lx = cos(la) * 0.55f; var ly = 0.65f; var lz = sin(la) * 0.4f + 0.75f
         val ll = sqrt(lx * lx + ly * ly + lz * lz)
@@ -125,13 +180,14 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
         val base = prefs.colorInt
         val br = Color.red(base).toFloat(); val bg = Color.green(base).toFloat(); val bb = Color.blue(base).toFloat()
         val shine = prefs.modelShine
+        val cm = prefs.modelColor
         val opaque = style == 0 || style == 5
-        val wire = style == 1
+        val noTris = style == 1 || style == 7
         val tn = pr.tn
         val tri = m.t
 
         var nk = 0
-        if (!wire) {
+        if (!noTris) {
             for (ti in 0 until tc) {
                 val a = tri[3 * ti]; val b = tri[3 * ti + 1]; val cc = tri[3 * ti + 2]
                 val nx0 = tn[3 * ti]; val ny0 = tn[3 * ti + 1]; val nz0 = tn[3 * ti + 2]
@@ -149,7 +205,6 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
             java.util.Arrays.sort(keys, 0, nk)
         }
 
-        // подложка: тень под моделью или мягкое свечение
         if (opaque) {
             val sy0 = cy + s * 1.25f
             glowP.shader = null
@@ -171,7 +226,7 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
             glowP.shader = null
         }
 
-        if (!wire) {
+        if (!noTris) {
             paint.style = if (opaque) Paint.Style.FILL_AND_STROKE else Paint.Style.FILL
             paint.strokeWidth = max(1f, s * 0.006f)
             for (q in 0 until nk) {
@@ -184,30 +239,37 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
                 s16 *= s16; s16 *= s16; s16 *= s16
                 val fr = 1f - min(1f, abs(nz))
                 val fr2 = fr * fr
+                var tr = br; var tg = bg; var tb = bb
+                if (cm != 0) {
+                    val hue = if (cm == 1) (ry[a] + ry[b] + ry[cc]) / 3f * 120f + 180f + t * 30f else atan2(ny, nx) * 57.3f + 180f + t * 30f
+                    hsvT[0] = ((hue % 360f) + 360f) % 360f; hsvT[1] = 0.6f; hsvT[2] = 1f
+                    val hc = Color.HSVToColor(hsvT)
+                    tr = Color.red(hc).toFloat(); tg = Color.green(hc).toFloat(); tb = Color.blue(hc).toFloat()
+                }
                 val r: Float; val g: Float; val b2: Float; val al: Int
                 when (style) {
                     0 -> {
                         val dif = 0.22f + 0.85f * d
                         val spec = s16 * shine * 0.7f * 255f
                         val rim = fr2 * fr * 0.35f
-                        r = br * dif + spec + 120f * rim; g = bg * dif + spec + 130f * rim; b2 = bb * dif + spec + 160f * rim; al = 255
+                        r = tr * dif + spec + 120f * rim; g = tg * dif + spec + 130f * rim; b2 = tb * dif + spec + 160f * rim; al = 255
                     }
                     5 -> {
                         val dif = 0.35f + 0.65f * d
-                        r = (br * 0.45f + 88f) * dif + 30f * fr2; g = (bg * 0.45f + 88f) * dif + 30f * fr2; b2 = (bb * 0.45f + 88f) * dif + 30f * fr2; al = 255
+                        r = (tr * 0.45f + 88f) * dif + 30f * fr2; g = (tg * 0.45f + 88f) * dif + 30f * fr2; b2 = (tb * 0.45f + 88f) * dif + 30f * fr2; al = 255
                     }
                     4 -> {
                         val k = 0.35f + 0.5f * s16
-                        r = br + (255f - br) * k; g = bg + (255f - bg) * k; b2 = bb + (255f - bb) * k
+                        r = tr + (255f - tr) * k; g = tg + (255f - tg) * k; b2 = tb + (255f - tb) * k
                         al = (40f + 140f * fr2 + 60f * s16).toInt()
                     }
                     2 -> {
                         val gz = (pz[a] + pz[b] + pz[cc]) / 3f
-                        r = br + (255f - br) * 0.2f; g = bg + (255f - bg) * 0.2f; b2 = bb + (255f - bb) * 0.2f
+                        r = tr + (255f - tr) * 0.2f; g = tg + (255f - tg) * 0.2f; b2 = tb + (255f - tb) * 0.2f
                         al = ((0.10f + 0.14f * (0.5f + 0.5f * sin(t * 6f + gz * 8f)) + 0.25f * fr2) * 255f).toInt()
                     }
                     else -> {
-                        r = 255f + (br - 255f) * 0.4f; g = 255f + (bg - 255f) * 0.4f; b2 = 255f + (bb - 255f) * 0.4f
+                        r = 255f + (tr - 255f) * 0.4f; g = 255f + (tg - 255f) * 0.4f; b2 = 255f + (tb - 255f) * 0.4f
                         al = ((0.04f + 0.45f * fr2) * 255f).toInt()
                     }
                 }
@@ -235,8 +297,9 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
             c.drawLines(edgeBuf, 0, ne * 4, edgeP)
         }
 
+        if (style == 7) drawDots(c, vc, s, base)
+
         if (style == 2) {
-            // голограмма: строки развёртки и платформа
             var n = 0
             var yy = cy - s * 1.3f
             while (yy < cy + s * 1.3f && n + 4 <= scanBuf.size) {

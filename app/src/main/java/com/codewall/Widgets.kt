@@ -7,7 +7,7 @@ import kotlin.math.min
 class Wdg(var type: Int, var style: Int, var color: Int, var size: Float, var x: Float, var y: Float, var anim: Int, var text: String,
           var font: Int = 0, var op: Float = 1f, var plate: Int = 0, var rot: Float = 0f, var glow: Boolean = false,
           var fx: Int = 0, var color2: Int = 0xFFFF5DA8.toInt(),
-          var ex: Int = 0, var pa: Float = 0f, var pb: Float = 0f)
+          var ex: Int = 0, var pa: Float = 0f, var pb: Float = 0f, var scr: Int = 0)
 
 object Widgets {
     val TYPES = listOf("Часы", "Дата", "Батарея", "Текст", "Эквалайзер", "Пульс", "Приветствие", "Дни до даты", "Год",
@@ -51,7 +51,7 @@ object Widgets {
             o.optInt("f", 0).coerceIn(0, FONTS.size - 1), o.optDouble("o", 1.0).toFloat().coerceIn(0.2f, 1f),
             o.optInt("pl", 0).coerceIn(0, 2), o.optDouble("r", 0.0).toFloat().coerceIn(-90f, 90f), o.optBoolean("g", false),
             o.optInt("fx", 0).coerceIn(0, FX.size - 1), o.optInt("c2", 0xFFFF5DA8.toInt()) or 0xFF000000.toInt(),
-            o.optInt("ex", 0).coerceIn(0, 9), o.optDouble("pa", 0.0).toFloat().coerceIn(-180f, 180f), o.optDouble("pb", 0.0).toFloat().coerceIn(0f, 1f))
+            o.optInt("ex", 0).coerceIn(0, 9), o.optDouble("pa", 0.0).toFloat().coerceIn(-180f, 180f), o.optDouble("pb", 0.0).toFloat().coerceIn(0f, 1f), o.optInt("sc", 0).coerceIn(0, 2))
     }
 
     fun toJson(w: Wdg): JSONObject {
@@ -60,7 +60,7 @@ object Widgets {
         o.put("x", w.x.toDouble()); o.put("y", w.y.toDouble()); o.put("a", w.anim); o.put("tx", w.text)
         o.put("f", w.font); o.put("o", w.op.toDouble()); o.put("pl", w.plate); o.put("r", w.rot.toDouble()); o.put("g", w.glow)
         o.put("fx", w.fx); o.put("c2", w.color2)
-        o.put("ex", w.ex); o.put("pa", w.pa.toDouble()); o.put("pb", w.pb.toDouble())
+        o.put("ex", w.ex); o.put("pa", w.pa.toDouble()); o.put("pb", w.pb.toDouble()); o.put("sc", w.scr)
         return o
     }
 

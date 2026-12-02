@@ -147,6 +147,17 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     // ---------- парные обои ----------
     private fun lerp(a: Float, b: Float, k: Float) = a + (b - a) * k
 
+    private fun lerpCol(a: Int, b: Int, k: Float): Int = Color.rgb(
+        lerp(Color.red(a).toFloat(), Color.red(b).toFloat(), k).toInt(),
+        lerp(Color.green(a).toFloat(), Color.green(b).toFloat(), k).toInt(),
+        lerp(Color.blue(a).toFloat(), Color.blue(b).toFloat(), k).toInt())
+
+    private var pairOn = false
+    private var scrK = 1f
+
+    /** Ручная прокрутка перехода в предпросмотре: 0 — блокировка, 1 — рабочий стол. */
+    fun scrubPair(k: Float) { pairProg = k; pairFrom = k; pairTo = k }
+
     private fun ease(k: Float): Float = when (prefs.pairEase) {
         0 -> k * k * (3f - 2f * k)
         1 -> 1f - (1f - k) * (1f - k) * (1f - k)
@@ -191,7 +202,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         if (widgetList().any { it.type == 0 && (it.style == 3 || it.style == 4) }) 1000L
         else 60000L - System.currentTimeMillis() % 60000L + 150L
 
-    fun render(c: Canvas, w: Float, h: Float, t: Float) {
+    fun render(cOut: Canvas, w: Float, h: Float, t: Float) {
         val st = System.nanoTime()
         tickTime()
         if (slotA == null) rebuildSlots()
@@ -213,29 +224,49 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         val cy = h * py
         val home = prefs.scene
         val lockSc = if (pair && prefs.lockScene >= 0) prefs.lockScene else home
+        val lcol = if (pair && prefs.lockColorOn) prefs.lockColor else col
+        val colNow = if (pair && prefs.lockColorOn) lerpCol(lcol, col, k.coerceIn(0f, 1f)) else col
+        // ASCII-режим: сцена рисуется в маленькую картинку, затем превращается в символы
+        val asc: Canvas? = if (ascii.active(home == 8 || (pair && lockSc == 8))) ascii.begin(w, h) else null
+        val c: Canvas = asc ?: cOut
         if (lockSc != home && prog < 0.999f) {
             c.drawColor(Color.BLACK)
-            if (prog <= 0.001f) layer(c, w, h, vt, lockSc, sc, cx, cy, col, 1f)
-            else { layer(c, w, h, vt, lockSc, sc, cx, cy, col, 1f - prog); layer(c, w, h, vt, home, sc, cx, cy, col, prog) }
-        } else layer(c, w, h, vt, home, sc, cx, cy, col, 1f)
+            if (prog <= 0.001f) layer(c, w, h, vt, lockSc, sc, cx, cy, lcol, 1f)
+            else {
+                val kk = k.coerceIn(0f, 1f)
+                val st = prefs.pairStyle
+                c.save()
+                when (st) { 1 -> c.scale(1f + 0.35f * kk, 1f + 0.35f * kk, w / 2f, h / 2f); 2 -> c.translate(0f, -h * 0.22f * kk) }
+                layer(c, w, h, vt, lockSc, sc, cx, cy, lcol, 1f - kk)
+                c.restore()
+                c.save()
+                when (st) { 1 -> { val z = 0.8f + 0.2f * kk; c.scale(z, z, w / 2f, h / 2f) }; 2 -> c.translate(0f, h * 0.12f * (1f - kk)) }
+                layer(c, w, h, vt, home, sc, cx, cy, col, kk)
+                c.restore()
+                if (st == 3) {
+                    val fl = sin(Math.PI * kk).toFloat() * 0.55f
+                    if (fl > 0.01f) c.drawColor(((fl * 255f).toInt() shl 24) or 0x00FFFFFF)
+                }
+            }
+        } else layer(c, w, h, vt, home, sc, cx, cy, colNow, 1f)
         if (showBrush && prefs.brushOn) {
             val js = prefs.brushJson
             if (js != neonSrc) { neon.load(js); neonSrc = js }
             neon.draw(c, w, h, t, prefs.brushSpeed, prefs.brushGlow, prefs.brushParticles)
         }
+        if (asc != null) ascii.finish(cOut, w, h, t)
         val dim = (((1f - br) * 255f).toInt() + (if (prefs.night && isNight) 110 else 0)).coerceIn(0, 235)
-        if (dim > 0) c.drawColor(dim shl 24)
-        val wa = if (pair && !prefs.lockWidgets) k.coerceIn(0f, 1f) else 1f
-        if (wa >= 0.99f) widgets(c, w, h, t)
-        else if (wa > 0.01f) { c.saveLayerAlpha(null, (wa * 255f).toInt()); widgets(c, w, h, t); c.restore() }
-        ripples(c, w, h, col)
+        if (dim > 0) cOut.drawColor(dim shl 24)
+        pairOn = pair; scrK = k.coerceIn(0f, 1f)
+        widgets(cOut, w, h, t)
+        ripples(cOut, w, h, colNow)
         adapt((System.nanoTime() - st) / 1e6f)
     }
 
     private fun layer(c: Canvas, w: Float, h: Float, t: Float, scene: Int, sc: Float, cx: Float, cy: Float, col: Int, alpha: Float) {
         val a = (alpha * 255f).toInt()
         if (a < 255) c.saveLayerAlpha(null, a)
-        if (scene in 1..7) {
+        if (scene in 1..8) {
             c.save()
             c.translate(cx - w / 2, cy - h * 0.46f)
             c.scale(sc, sc, cx, cy)
@@ -509,6 +540,14 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         if (wd.anim == 4) { hsv[0] = (t * 60f) % 360f; hsv[1] = 0.7f; hsv[2] = 1f; col = Color.HSVToColor(hsv) }
         curW = w; curWd = wd; curU = u; curCol = col
         var op = wd.op
+        // на каком экране виден виджет (имеет смысл только в парном режиме)
+        val fa = when (wd.scr) {
+            1 -> if (pairOn) 1f - scrK else 1f
+            2 -> if (pairOn) scrK else 1f
+            else -> if (pairOn && !prefs.lockWidgets) scrK else 1f
+        }
+        if (fa < 0.01f) return
+        op *= fa
         if (wd.anim == 5) op *= 0.65f + 0.35f * sin(t * 2.2f)
         if (wd.anim == 7 && ((t * 11f).toInt() * 7919) % 5 == 0) op *= 0.25f
         val layer = op < 0.99f
@@ -710,6 +749,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
 
     // ---------- Неоновая кисть, картинки и текст-арт ----------
     private val neon = NeonBrush()
+    private val ascii = AsciiFx(ctx, prefs)
     private var neonSrc = ""
     private class ImgEntry { @Volatile var bmp: Bitmap? = null }
     private val imgs = LinkedHashMap<String, ImgEntry>(16, 0.75f, true)

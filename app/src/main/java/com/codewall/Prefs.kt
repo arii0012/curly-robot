@@ -79,6 +79,29 @@ class Prefs(ctx: Context, name: String = "cfg") {
     var customA: Float get() = sf("customA", 0.7f); set(v) = pf("customA", v)
     var prevLive: String get() = ss("prevLive", ""); set(v) = ps("prevLive", v)
     var prevStatic: Boolean get() = sb("prevStatic", false); set(v) = pb("prevStatic", v)
+    // ASCII-режим
+    var asciiOn: Boolean get() = sb("asciiOn", false); set(v) = pb("asciiOn", v)
+    var asciiCols: Int get() = si("asciiCols", 90); set(v) = pi("asciiCols", v)
+    var asciiRamp: Int get() = si("asciiRamp", 1); set(v) = pi("asciiRamp", v)
+    var asciiMode: Int get() = si("asciiMode", 0); set(v) = pi("asciiMode", v)
+    var asciiScan: Float get() = sf("asciiScan", 0.5f); set(v) = pf("asciiScan", v)
+    var asciiBg: Float get() = sf("asciiBg", 0.08f); set(v) = pf("asciiBg", v)
+    var asciiImg: String get() = ss("asciiImg", ""); set(v) = ps("asciiImg", v)
+    var asciiAnim: Int get() = si("asciiAnim", 3); set(v) = pi("asciiAnim", v)
+    // обучение и подсказки
+    var tutSeen: Boolean get() = sb("tutSeen", false); set(v) = pb("tutSeen", v)
+    var tutHide: Boolean get() = sb("tutHide", false); set(v) = pb("tutHide", v)
+    var tutSteps: Int get() = si("tutSteps", 0); set(v) = pi("tutSteps", v)
+    // парные обои: расширения
+    var pairStyle: Int get() = si("pairStyle", 0); set(v) = pi("pairStyle", v)
+    var lockColorOn: Boolean get() = sb("lockColorOn", false); set(v) = pb("lockColorOn", v)
+    var lockColor: Int get() = si("lockColor", 0xFF7FD6FF.toInt()); set(v) = pi("lockColor", v)
+    // действие на двойной тап по обоям
+    var dblTap: Int get() = si("dblTap", 0); set(v) = pi("dblTap", v)
+    // 3D-модель: дополнительные настройки
+    var modelScale: Float get() = sf("modelScale", 1f); set(v) = pf("modelScale", v)
+    var modelTumble: Float get() = sf("modelTumble", 0f); set(v) = pf("modelTumble", v)
+    var modelColor: Int get() = si("modelColor", 0); set(v) = pi("modelColor", v)
     // неоновая кисть
     var brushJson: String get() = ss("brushJson", "[]"); set(v) = ps("brushJson", v)
     var brushOn: Boolean get() = sb("brushOn", true); set(v) = pb("brushOn", v)
@@ -144,7 +167,7 @@ class Prefs(ctx: Context, name: String = "cfg") {
             0xFFE040FB.toInt(), 0xFFFF8FC7.toInt(), 0xFFB0B8C0.toInt(), 0xFF8B5E3C.toInt()
         )
         val SKIP = setOf("backup", "author", "shuffleAt", "shuffleIdx", "prevLive", "prevStatic")
-        val PRESET_SKIP = SKIP + setOf("skin", "accentCustom", "corners", "skinWithTheme", "shuffle", "hud", "uiAnim", "customH", "customS", "customV", "customA", "skinV2")
-        val RELOAD_KEYS = setOf("scene", "shapeA", "shapeB", "stamp", "quality", "target", "words", "message", "label", "density", "colorInt", "planetStyle", "ring", "codeText", "holeRings", "giftShape", "heartShape", "galVar", "mxVar", "moon", "modelId", "modelAxis")
+        val PRESET_SKIP = SKIP + setOf("skin", "accentCustom", "corners", "skinWithTheme", "shuffle", "hud", "uiAnim", "customH", "customS", "customV", "customA", "skinV2", "tutSeen", "tutHide", "tutSteps")
+        val RELOAD_KEYS = setOf("scene", "shapeA", "shapeB", "stamp", "quality", "target", "words", "message", "label", "density", "colorInt", "planetStyle", "ring", "codeText", "holeRings", "giftShape", "heartShape", "galVar", "mxVar", "moon", "modelId", "modelAxis", "asciiImg")
     }
 }

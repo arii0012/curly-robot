@@ -47,13 +47,21 @@ object ModelStore {
             .mapNotNull { f -> read(f, false)?.let { Pair("f:" + f.name, it.first) } }
 
     fun resolve(ctx: Context, id: String): Mesh? = when {
-        id.startsWith("m:") -> Mesh.builtin((id.substring(2).toIntOrNull() ?: 0).coerceIn(0, 3))
+        id.startsWith("m:") -> Mesh.builtin((id.substring(2).toIntOrNull() ?: 0).coerceIn(0, Mesh.BUILTIN_NAMES.size - 1))
+        id.startsWith("x:") -> {
+            val body = id.substring(2)
+            val bar = body.lastIndexOf('|')
+            val shapeId = if (bar > 0) body.substring(0, bar) else body
+            val depth = if (bar > 0) (body.substring(bar + 1).toIntOrNull() ?: 40) else 40
+            Shapes.resolve(ctx, shapeId)?.let { MeshKit.fromMask(it, depth) }
+        }
         id.startsWith("f:") -> read(File(dir(ctx), File(id.substring(2)).name), true)?.second
         else -> null
     }
 
     fun nameOf(ctx: Context, id: String): String = when {
         id.startsWith("m:") -> Mesh.BUILTIN_NAMES.getOrElse(id.substring(2).toIntOrNull() ?: 0) { "Модель" }
+        id.startsWith("x:") -> "Фигура: " + Shapes.nameOf(id.substring(2).substringBeforeLast('|'))
         else -> read(File(dir(ctx), File(id.substring(2)).name), false)?.first ?: "Модель"
     }
 

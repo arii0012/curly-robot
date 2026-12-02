@@ -34,6 +34,28 @@ class CodeWallpaperService : WallpaperService() {
         private var tx = 0f
         private var ty = 0f
         private var lastMoveWake = 0L
+        private var lastDown = 0L
+        private var lastDx = 0f
+        private var lastDy = 0f
+
+        /** Двойной тап по обоям: действие выбирается в настройках («Экран» → «Жесты на обоях»). */
+        private fun doubleTap() {
+            try {
+                when (prefs.dblTap) {
+                    1 -> Themes.apply(prefs, Themes.ALL.random())
+                    2 -> prefs.static = !prefs.static
+                    3 -> {
+                        val l = Presets.list(this@CodeWallpaperService)
+                        if (l.isNotEmpty()) {
+                            val idx = (prefs.shuffleIdx + 1) % l.size
+                            prefs.shuffleIdx = idx
+                            Presets.apply(this@CodeWallpaperService, prefs, l[idx].file)
+                        }
+                    }
+                    4 -> prefs.colorInt = (Prefs.PALETTE + Prefs.PALETTE2).random()
+                }
+            } catch (e: Throwable) { logErr("Двойной тап", e) }
+        }
         private val tilt = TiltSensor(this@CodeWallpaperService) { x, y -> renderer.setTilt(x, y) }
 
         private fun wants3D() = prefs.scene == 7 || (prefs.pair && prefs.lockScene == 7)
@@ -146,6 +168,9 @@ class CodeWallpaperService : WallpaperService() {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     tx = e.x; ty = e.y
+                    val nowT = SystemClock.uptimeMillis()
+                    if (prefs.dblTap != 0 && nowT - lastDown < 320 && Math.abs(e.x - lastDx) < 120f && Math.abs(e.y - lastDy) < 120f) { lastDown = 0L; doubleTap() }
+                    else { lastDown = nowT; lastDx = e.x; lastDy = e.y }
                     if (prefs.touch) renderer.poke(e.x, e.y)
                     wake()
                 }

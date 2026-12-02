@@ -11,8 +11,8 @@ android {
         applicationId = "com.codewall"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "3.0-stage3"
+        versionCode = 11
+        versionName = "3.1-ui-ascii"
     }
 
     compileOptions {

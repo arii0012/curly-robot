@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private var genType = 2
     private var genN = 5
     private var genK = 45
+    private var extDepth = 40
     private var started = false
     private var awaitingInstall = false
     private lateinit var rootFrame: FrameLayout
@@ -61,22 +62,17 @@ class MainActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
 
-        // полоса быстрых настроек: всегда под рукой
-        val strip = HorizontalScrollView(this)
-        strip.isHorizontalScrollBarEnabled = false
-        val srow = LinearLayout(this)
-        srow.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(2))
-        ui.action(srow, "✦ Применить") { applyWallpaper() }
-        ui.pill(srow, "◉ Рябь", p.touch) { v -> p.touch = v }
-        ui.pill(srow, "↔ Параллакс", p.parallax) { v -> p.parallax = v }
-        ui.pill(srow, "✦ Свечение", p.glow) { v -> p.glow = v }
-        ui.pill(srow, "🌈 Радуга", p.rainbow) { v -> p.rainbow = v }
-        ui.pill(srow, "🌙 Ночь", p.night) { v -> p.night = v }
-        ui.pill(srow, "🔋 Эко", p.saver) { v -> p.saver = v }
-        ui.pill(srow, "⏸ Статика", p.static) { v -> p.static = v }
-        ui.pill(srow, "🔗 Пара", p.pair) { v -> p.pair = v; r.setLocked(false, false) }
-        strip.addView(srow)
-        root.addView(strip, LinearLayout.LayoutParams(-1, -2))
+        // верхняя панель: название, подсказка, быстрые настройки, применить
+        val bar = LinearLayout(this)
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.setPadding(ui.dp(14), ui.dp(8), ui.dp(8), ui.dp(2))
+        val ttl = TextView(this)
+        ttl.text = "PoiPaper"; ttl.setTextColor(ui.TXT); ttl.textSize = 18f; ttl.typeface = Typeface.DEFAULT_BOLD
+        bar.addView(ttl, LinearLayout.LayoutParams(0, -2, 1f))
+        ui.iconBtn(bar, "?") { Tutorial.show(rootFrame, ui, p) { } }
+        ui.iconBtn(bar, "⚙") { quickSheet() }
+        ui.action(bar, "✦ Применить") { applyWallpaper() }
+        root.addView(bar, LinearLayout.LayoutParams(-1, -2))
 
         frame = FrameLayout(this)
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -99,6 +95,7 @@ class MainActivity : Activity() {
         rootFrame.alpha = 0f
         rootFrame.animate().alpha(1f).setDuration(260).start()
         showTab(tab)
+        if (!p.tutSeen) rootFrame.post { Tutorial.show(rootFrame, ui, p) { } }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -135,16 +132,22 @@ class MainActivity : Activity() {
         sv.isVerticalScrollBarEnabled = false
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(16))
+        content.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(16))
         sv.addView(content)
-        frame.addView(sv)
         pv = null
+        if (i == 1) {
+            // предпросмотр закреплён сверху: правки видны сразу, без прокрутки
+            val col = vbox()
+            col.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), 0)
+            frame.addView(col)
+            previewCard(0.22f, col)
+            col.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else frame.addView(sv)
         when (i) { 0 -> pageHome(); 1 -> pageDesign(); 2 -> pageWidgets(); 3 -> pageThemes(); else -> pageProfile() }
-        content.alpha = 0f
-        content.animate().alpha(1f).setDuration(160).start()
+        ui.stagger(content)
     }
 
-    private fun previewCard(frac: Float) {
+    private fun previewCard(frac: Float, into: LinearLayout = content) {
         val dm = resources.displayMetrics
         val ph = (dm.heightPixels * frac).toInt()
         val pw = (ph * dm.widthPixels.toFloat() / dm.heightPixels).toInt()
@@ -156,8 +159,10 @@ class MainActivity : Activity() {
         pv = v
         val holder = LinearLayout(this)
         holder.gravity = Gravity.CENTER
-        holder.addView(v, LinearLayout.LayoutParams(pw, ph))
-        content.addView(holder, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(10) })
+        val pf = PhoneFrame(this, ui, into === content && tab == 0)
+        pf.addView(v, FrameLayout.LayoutParams(pw, ph))
+        holder.addView(pf, LinearLayout.LayoutParams(pw + ui.dp(12), ph + ui.dp(12)))
+        into.addView(holder, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(6) })
     }
 
     private fun vbox(): LinearLayout { val a = LinearLayout(this); a.orientation = LinearLayout.VERTICAL; return a }
@@ -254,37 +259,65 @@ class MainActivity : Activity() {
     }
 
     // ================= ГЛАВНАЯ =================
+    private fun quickSheet() {
+        val box = vbox()
+        box.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(4))
+        ui.toggle(box, "Рябь при касании", p.touch) { v -> p.touch = v }
+        ui.toggle(box, "Параллакс при листании", p.parallax) { v -> p.parallax = v }
+        ui.toggle(box, "Свечение", p.glow) { v -> p.glow = v }
+        ui.toggle(box, "Радужный цвет", p.rainbow) { v -> p.rainbow = v }
+        ui.toggle(box, "Ночью приглушать", p.night) { v -> p.night = v }
+        ui.toggle(box, "Эко при низком заряде", p.saver) { v -> p.saver = v }
+        ui.toggle(box, "Статика (один кадр)", p.static) { v -> p.static = v }
+        ui.toggle(box, "Парные обои", p.pair) { v -> p.pair = v; r.setLocked(false, false) }
+        val sv = ScrollView(this)
+        sv.addView(box)
+        AlertDialog.Builder(this).setTitle("Быстрые настройки").setView(sv).setPositiveButton("ГОТОВО", null).show()
+    }
+
     private fun pageHome() {
         val head = LinearLayout(this)
         head.gravity = Gravity.CENTER_VERTICAL
-        val av = ImageView(this)
-        av.setImageResource(R.drawable.ic_avatar)
+        val av = ElectricLogoView(this, ui.G)
         av.setOnClickListener { showTab(4) }
-        head.addView(av, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
+        head.addView(av, LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)))
         val col = vbox()
-        col.setPadding(ui.dp(12), 0, 0, 0)
-        val t1 = TextView(this)
-        t1.text = "PoiPaper"; t1.setTextColor(ui.TXT); t1.textSize = 22f; t1.typeface = Typeface.DEFAULT_BOLD
+        col.setPadding(ui.dp(8), 0, 0, 0)
         val act = isActive()
+        val t1 = TextView(this)
+        t1.text = if (act) "Обои запущены" else "Обои ещё не установлены"
+        t1.setTextColor(ui.TXT); t1.textSize = 17f; t1.typeface = Typeface.DEFAULT_BOLD
         val t2 = TextView(this)
-        t2.text = if (act) "● Живые обои установлены" else "○ Ещё не установлены — нажми УСТАНОВИТЬ"
+        t2.text = Formats.SCENES[p.scene] + (if (p.pair) "  ·  парные обои" else "")
         t2.setTextColor(if (act) ui.G else ui.DIM); t2.textSize = 12f
         col.addView(t1); col.addView(t2)
         head.addView(col)
-        content.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(10) })
-        previewCard(0.40f)
-        val rows = listOf(
-            listOf(Triple("✦", "ПРИМЕНИТЬ", true) to { applyWallpaper() }, Triple("⤢", "РАЗМЕТКА", false) to { startActivity(Intent(this, LayoutActivity::class.java)) }),
-            listOf(Triple("🎲", "УДИВИ МЕНЯ", false) to { surprise() }, Triple("🔗", "ПАРНЫЕ ОБОИ", false) to { sub = 6; showTab(1) }),
-            listOf(Triple("🖼", "ОБЫЧНЫЕ ОБОИ", false) to { staticDialog() }, Triple("⬇", "СОХРАНИТЬ КАДР", false) to { saveFrame() }),
-            listOf(Triple("★", "МОИ СБОРКИ", false) to { tsub = 1; showTab(3) }, Triple("⇪", "ПОДЕЛИТЬСЯ", false) to { exportPoa() }),
-            listOf(Triple("⚡", "ОПТИМИЗИРОВАТЬ", false) to { optimizeNow() }, Triple("↩", "ПРОШЛЫЕ ОБОИ", false) to { restorePrevious() })
-        )
-        for (row in rows) {
-            val lr = LinearLayout(this)
-            for (cell in row) ui.tile(lr, cell.first.first, cell.first.second, cell.first.third, cell.second)
-            content.addView(lr, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
+        content.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(4) })
+        previewCard(0.34f)
+        ui.btn(content, if (act) "✦  ПРИМЕНИТЬ ЗАНОВО" else "✦  УСТАНОВИТЬ ОБОИ", true) { applyWallpaper() }
+        val st = Tutorial.steps(p, act, Widgets.load(p).size)
+        val done = st.count { it.second }
+        if (!p.tutHide && done < st.size) {
+            ui.section(content, "Первые шаги: $done из ${st.size}", true).let { c ->
+                for (x in st) ui.note(c, (if (x.second) "✓  " else "○  ") + x.first).setTextColor(if (x.second) ui.G else ui.DIM)
+                val row = LinearLayout(this)
+                ui.small(row, "ОБУЧЕНИЕ") { Tutorial.show(rootFrame, ui, p) { } }
+                ui.small(row, "СКРЫТЬ") { p.tutHide = true; showTab(0) }
+                c.addView(row)
+            }
         }
+        val r1 = LinearLayout(this)
+        ui.tile4(r1, "⤢", "Разметка") { startActivity(Intent(this, LayoutActivity::class.java)) }
+        ui.tile4(r1, "🎲", "Удиви меня") { surprise() }
+        ui.tile4(r1, "🔗", "Пара") { sub = 3; showTab(1) }
+        ui.tile4(r1, "⬇", "Кадр") { saveFrame() }
+        content.addView(r1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(6) })
+        val r2 = LinearLayout(this)
+        ui.tile4(r2, "🖼", "Обычные") { staticDialog() }
+        ui.tile4(r2, "★", "Сборки") { tsub = 1; showTab(3) }
+        ui.tile4(r2, "⇪", "Поделиться") { exportPoa() }
+        ui.tile4(r2, "↩", "Прошлые") { restorePrevious() }
+        content.addView(r2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(6) })
     }
 
     private fun surprise() {
@@ -342,25 +375,30 @@ class MainActivity : Activity() {
 
     // ================= ДИЗАЙН =================
     private fun pageDesign() {
-        previewCard(0.26f)
+        if (sub > 3) sub = 0
         val a = vbox()
-        ui.seg(content, listOf("Сцена", "Фигуры", "Цвет", "Движение", "Место", "Эффекты", "Пара", "Тонко", "Батарея", "Кисть"), sub) { i -> sub = i; fillDesign(a) }
+        ui.seg(content, listOf("Сцена", "Стиль", "Экран", "Пара"), sub) { i -> sub = i; fillDesign(a) }
         content.addView(a)
         fillDesign(a)
     }
 
     private fun fillDesign(a: LinearLayout) {
         a.removeAllViews()
-        if (sub != 6) r.setLocked(false, false)
-        when (sub) { 0 -> dsScene(a); 1 -> dsFigures(a); 2 -> dsColor(a); 3 -> dsMotion(a); 4 -> dsPlace(a); 5 -> dsFx(a); 6 -> dsPair(a); 7 -> dsFine(a); 8 -> dsBattery(a); else -> dsBrush(a) }
+        if (sub != 3) r.setLocked(false, false)
+        when (sub) {
+            0 -> { dsScene(a); dsFigures(a); dsFine(a) }
+            1 -> { dsColor(a); dsMotion(a); dsFx(a); dsBrush(a); if (p.scene != 8) asciiUi(a) }
+            2 -> { dsPlace(a); dsBattery(a); dsGestures(a) }
+            else -> dsPair(a)
+        }
     }
 
     private fun dsScene(a: LinearLayout) {
-        Gallery.scenes(this, ui, a, p) { fillDesign(a) }
+        Gallery.scenes(this, ui, a, p) { p.tutSteps = p.tutSteps or 2; fillDesign(a) }
         if (p.scene == 0) return
-        ui.card(a, "", Formats.SCENES[p.scene]).let {
+        ui.section(a, "Скорость и параметры").let {
             ui.slider(it, "скорость", 0.3f, 2.5f, p.speed) { v -> p.speed = v }
-            if (p.scene != 7) ui.slider(it, "плотность частиц", 0.4f, 1.5f, p.density) { v -> p.density = v }
+            if (p.scene != 7 && p.scene != 8) ui.slider(it, "плотность частиц", 0.4f, 1.5f, p.density) { v -> p.density = v }
             if (p.scene == 2) ui.field(it, "Надпись на сердце мишки", p.label) { s -> p.label = s.take(14) }
             if (p.scene == 3) {
                 ui.field(it, "Слова через запятую", p.words) { s -> p.words = s.take(200) }
@@ -376,15 +414,33 @@ class MainActivity : Activity() {
         startActivityForResult(i, 8)
     }
 
+    private fun pickExtrude(a: LinearLayout) {
+        val names = ArrayList<String>(); val ids = ArrayList<String>()
+        for (i in Shapes.NAMES.indices) { names.add(Shapes.NAMES[i]); ids.add("b:$i") }
+        for (pr in ShapeGen.PRESETS) { names.add(pr.first); ids.add("g:" + pr.second) }
+        for (f in Shapes.list(this)) { names.add("★ " + f.second); ids.add(f.first) }
+        AlertDialog.Builder(this).setTitle("Какую фигуру выдавить в 3D?").setItems(names.toTypedArray()) { _, k ->
+            p.modelId = "x:" + ids[k] + "|" + extDepth
+            p.scene = 7
+            fillDesign(a)
+        }.show()
+    }
+
     private fun modelUi(a: LinearLayout) {
         val cur = if (p.modelId.startsWith("m:")) (p.modelId.substring(2).toIntOrNull() ?: -1) else -1
-        ui.card(a, "", "3D-модель").let { c ->
-            ui.chips(c, Mesh.BUILTIN_NAMES, cur) { i -> p.modelId = "m:$i"; fillDesign(a) }
+        ui.section(a, "3D-модель", true,
+            "Выбери встроенную модель, загрузи свою (.obj, .stl, .glb, .svg) по ссылке или из файла, либо выдави в 3D любую фигуру. Крути модель пальцем в предпросмотре и на обоях. Наклон телефона тоже вращает её.").let { c ->
+            twoRows(c, Mesh.BUILTIN_NAMES, cur) { i -> p.modelId = "m:$i"; fillDesign(a) }
             ui.btn(c, "ЗАГРУЗИТЬ ПО ССЫЛКЕ (URL)", true) { ModelImport(this, ui, p) { fillDesign(a) }.askUrl() }
             ui.btn(c, "ВЫБРАТЬ ФАЙЛ (.obj .stl .glb .svg)", false) { pickModelFile() }
         }
+        ui.section(a, "Из фигуры (выдавливание)", false,
+            "Любая фигура (классическая, новая, из конструктора, «Мои фигуры») превращается в объёмную модель. Глубина задаёт толщину. Попробуй стиль «Пиксели».").let { c ->
+            ui.slider(c, "глубина", 10f, 100f, extDepth.toFloat(), { v -> "" + v.toInt() + "%" }) { v -> extDepth = v.toInt() }
+            ui.btn(c, "ВЫБРАТЬ ФИГУРУ И ВЫДАВИТЬ", true) { pickExtrude(a) }
+        }
         val mine = ModelStore.list(this)
-        if (mine.isNotEmpty()) ui.card(a, "", "Мои модели").let { c ->
+        if (mine.isNotEmpty()) ui.section(a, "Мои модели", false).let { c ->
             for (f in mine) {
                 val row = LinearLayout(this)
                 row.gravity = Gravity.CENTER_VERTICAL
@@ -401,13 +457,16 @@ class MainActivity : Activity() {
                 c.addView(row, LinearLayout.LayoutParams(-1, ui.dp(44)))
             }
         }
-        ui.card(a, "", "Вид модели").let { c ->
-            val styles = listOf("Объём", "Каркас", "Голограмма", "X-Ray", "Стекло", "Глина")
-            for (s0 in 0 until 6 step 3) {
-                val part = styles.subList(s0, s0 + 3)
-                ui.chips(c, part, if (p.modelStyle in s0 until s0 + 3) p.modelStyle - s0 else -1) { k -> p.modelStyle = s0 + k; fillDesign(a) }
+        ui.section(a, "Вид модели").let { c ->
+            val styles = listOf("Объём", "Каркас", "Голограмма", "X-Ray", "Стекло", "Глина", "Пиксели", "Точки")
+            for (s0 in 0 until 8 step 4) {
+                val part = styles.subList(s0, s0 + 4)
+                ui.chips(c, part, if (p.modelStyle in s0 until s0 + 4) p.modelStyle - s0 else -1) { k -> p.modelStyle = s0 + k; fillDesign(a) }
             }
+            ui.chips(c, listOf("Цвет сцены", "Радуга по высоте", "По нормали"), p.modelColor) { i -> p.modelColor = i }
+            ui.slider(c, "размер", 0.4f, 1.6f, p.modelScale, { v -> pct(v) }) { v -> p.modelScale = v }
             ui.slider(c, "вращение", 0f, 3f, p.modelSpin) { v -> p.modelSpin = v }
+            ui.slider(c, "кувыркание", 0f, 2f, p.modelTumble) { v -> p.modelTumble = v }
             ui.slider(c, "блеск", 0f, 1f, p.modelShine, { v -> pct(v) }) { v -> p.modelShine = v }
             ui.slider(c, "угол света", 0f, 6.28f, p.modelLight, { v -> "" + (v * 57.3f).toInt() + "°" }) { v -> p.modelLight = v }
             ui.toggle(c, "Наклон телефона вращает модель", p.modelGyro) { v -> p.modelGyro = v }
@@ -415,7 +474,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // ----- Фигуры: у каждой сцены свои варианты -----
     private fun curId() = when (dest) { 1 -> p.shapeB; 2 -> p.giftShape; else -> p.shapeA }
 
     private fun setId(id: String) {
@@ -424,7 +482,7 @@ class MainActivity : Activity() {
     }
 
     private fun variantCard(a: LinearLayout, title: String, labels: List<String>, cur: Int, onPick: (Int) -> Unit, extra: ((LinearLayout) -> Unit)? = null) {
-        ui.card(a, "", title).let { c ->
+        ui.section(a, title).let { c ->
             var s = 0
             while (s < labels.size) {
                 val part = labels.subList(s, minOf(s + 4, labels.size))
@@ -456,13 +514,14 @@ class MainActivity : Activity() {
             }
             5 -> variantCard(a, "Галактика", listOf("Спираль", "4 рукава", "Эллипс", "Кольцо", "Вихрь"), p.galVar, { i -> p.galVar = i })
             7 -> modelUi(a)
+            8 -> { asciiPhotoUi(a); asciiUi(a) }
             else -> variantCard(a, "Символы дождя", listOf("Катакана", "Двоичный", "Латиница", "Сердечки", "Код"), p.mxVar, { i -> p.mxVar = i })
         }
     }
 
     private fun shapeUi(a: LinearLayout) {
         dest = if (p.scene == 2) 2 else if (dest == 2) 0 else dest
-        ui.card(a, "", if (p.scene == 2) "Что появится из коробки" else "Фигура").let {
+        ui.section(a, if (p.scene == 2) "Что появится из коробки" else "Фигура").let {
             if (p.scene == 2) ui.chips(it, listOf("Мишка", "Фигура из списка"), p.target) { i -> p.target = i; fillDesign(a) }
             else {
                 ui.chips(it, listOf("Фигура 1", "Фигура 2"), dest) { i -> dest = i; fillDesign(a) }
@@ -478,7 +537,7 @@ class MainActivity : Activity() {
             }
         }
         if (p.scene == 2 && p.target == 0) return
-        ui.card(a, "", "Мои фигуры").let {
+        ui.section(a, "Мои фигуры").let {
             for (f in Shapes.list(this)) {
                 val row = LinearLayout(this)
                 row.gravity = Gravity.CENTER_VERTICAL
@@ -558,9 +617,57 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun asciiUi(a: LinearLayout) {
+        ui.section(a, "ASCII-режим", p.scene == 8,
+            "Превращает картинку в символы, как в роликах «обои из ASCII»: вблизи это цветной текст, издали обычная картинка. Фильтр работает с любой сценой. Чем больше символов в ширину, тем ближе результат к оригиналу. Нагрузка небольшая, всё считает видеокарта.").let { c ->
+            if (p.scene != 8) ui.toggle(c, "ASCII-фильтр для всей сцены", p.asciiOn) { v -> p.asciiOn = v }
+            ui.slider(c, "символов в ширину", 40f, 160f, p.asciiCols.toFloat(), { v -> "" + v.toInt() }) { v -> p.asciiCols = v.toInt() }
+            ui.note(c, "Набор символов")
+            twoRows(c, AsciiFx.RAMP_NAMES, p.asciiRamp) { i -> p.asciiRamp = i }
+            ui.note(c, "Цвет символов")
+            ui.chips(c, AsciiFx.MODES, p.asciiMode) { i -> p.asciiMode = i }
+            ui.slider(c, "бегущая волна яркости", 0f, 1f, p.asciiScan, { v -> pct(v) }) { v -> p.asciiScan = v }
+            ui.slider(c, "подложка под символами", 0f, 0.3f, p.asciiBg, { v -> pct(v) }) { v -> p.asciiBg = v }
+            if (android.os.Build.VERSION.SDK_INT < 33) ui.note(c, "На Android ниже 13 работает упрощённая версия: символов меньше.")
+        }
+    }
+
+    private fun asciiPhotoUi(a: LinearLayout) {
+        ui.section(a, "ASCII-фото", true,
+            "Выбери фото из галереи, и обои будут собраны из его символов. Анимация «Отъезд» повторяет эффект из роликов: камера медленно отъезжает, и текст складывается в картинку.").let { c ->
+            ui.btn(c, "ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ", true) { pickAsciiImage() }
+            ui.btn(c, "ДЕМО-КАРТИНКА (ГЛАЗ)", false) { p.asciiImg = ""; p.stamp = System.currentTimeMillis(); fillDesign(a) }
+            ui.chips(c, listOf("Без анимации", "Дыхание", "Дрейф", "Отъезд"), p.asciiAnim) { i -> p.asciiAnim = i }
+        }
+    }
+
+    private fun pickAsciiImage() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE); i.type = "image/*"
+        startActivityForResult(i, 10)
+    }
+
+    private fun handleAsciiPick(uri: Uri) {
+        Thread {
+            try {
+                val name = ImageStore.save(this, uri)
+                runOnUiThread {
+                    p.asciiImg = name; p.scene = 8; p.stamp = System.currentTimeMillis()
+                    ui.toast("Фото добавлено")
+                    showTab(tab)
+                }
+            } catch (e: ModelException) {
+                runOnUiThread { ui.toast(e.message ?: "Не удалось открыть фото") }
+            } catch (e: Throwable) {
+                CrashLog.add(this, "Импорт ASCII-фото", e)
+                runOnUiThread { ui.toast("Не удалось открыть фото") }
+            }
+        }.start()
+    }
+
     private fun dsBrush(a: LinearLayout) {
         val n = try { val o = NeonBrush(); o.load(p.brushJson); o.strokes.size } catch (e: Exception) { 0 }
-        ui.card(a, "", "Неоновая кисть").let { c ->
+        ui.section(a, "Неоновая кисть").let { c ->
             ui.btn(c, "РИСОВАТЬ НА ОБОЯХ" + (if (n > 0) " ($n)" else ""), true) { startActivity(Intent(this, BrushActivity::class.java)) }
             ui.toggle(c, "Показывать рисунок", p.brushOn) { v -> p.brushOn = v }
             ui.slider(c, "скорость импульсов", 0.2f, 3f, p.brushSpeed) { v -> p.brushSpeed = v }
@@ -616,7 +723,7 @@ class MainActivity : Activity() {
     }
 
     private fun dsColor(a: LinearLayout) {
-        ui.card(a, "", "Цвет").let {
+        ui.section(a, "Цвет").let {
             ui.swatches(it, Prefs.PALETTE, Prefs.PALETTE.indexOf(p.colorInt)) { i -> p.colorInt = Prefs.PALETTE[i]; p.rainbow = false; colorChanged(a) }
             ui.swatches(it, Prefs.PALETTE2, Prefs.PALETTE2.indexOf(p.colorInt)) { i -> p.colorInt = Prefs.PALETTE2[i]; p.rainbow = false; colorChanged(a) }
             ui.field(it, "Свой цвет, например #FF8800", String.format("#%06X", p.colorInt and 0xFFFFFF)) { s ->
@@ -628,7 +735,7 @@ class MainActivity : Activity() {
     }
 
     private fun dsMotion(a: LinearLayout) {
-        ui.card(a, "", "Движение").let {
+        ui.section(a, "Движение", false).let {
             if (p.scene == 0) ui.chips(it, listOf("Вращение", "Покачивание"), p.mode) { i -> p.mode = i }
             ui.slider(it, "скорость", 0.2f, 3f, p.speed) { v -> p.speed = v }
             if (p.scene == 0) {
@@ -641,7 +748,7 @@ class MainActivity : Activity() {
     }
 
     private fun dsPlace(a: LinearLayout) {
-        ui.card(a, "", "Размер и место").let {
+        ui.section(a, "Размер и место").let {
             ui.slider(it, "размер", 0.4f, 2f, p.scale) { v -> p.scale = v }
             ui.slider(it, "по горизонтали", 0f, 1f, p.posX, { v -> pct(v) }) { v -> p.posX = v }
             ui.slider(it, "по вертикали", 0f, 1f, p.posY, { v -> pct(v) }) { v -> p.posY = v }
@@ -654,7 +761,7 @@ class MainActivity : Activity() {
     }
 
     private fun dsFx(a: LinearLayout) {
-        ui.card(a, "", "Фон и эффекты").let {
+        ui.section(a, "Фон и эффекты", false).let {
             ui.chips(it, listOf("Чёрный", "Градиент", "Сетка", "Звёзды", "Дождь"), p.bg) { i -> p.bg = i }
             if (p.scene == 0) ui.chips(it, listOf("Свечение вкл", "Свечение выкл"), if (p.glow) 0 else 1) { i -> p.glow = (i == 0) }
         }
@@ -663,22 +770,23 @@ class MainActivity : Activity() {
     private fun sceneLabel(i: Int) = Formats.SCENES[i]
 
     private fun dsPair(a: LinearLayout) {
-        ui.card(a, "", "Парные обои").let { c ->
-            ui.toggle(c, "Включить: блокировка → рабочий стол", p.pair) { v -> p.pair = v; r.setLocked(false, false) }
-            ui.btn(c, "ПЛАНЕТА ПРИБЛИЖАЕТСЯ (ГОТОВО)", true) {
-                Themes.apply(p, Themes.ALL.first { it.name == "Планета: приближение" }); fillDesign(a)
-            }
-            ui.btn(c, "ПОДАРОК → СЕРДЦЕ (ГОТОВО)", false) {
-                Themes.apply(p, Themes.ALL.first { it.name == "Сюрприз" }); fillDesign(a)
-            }
+        ui.section(a, "Парные обои", true,
+            "Одни обои на экране блокировки, другие на рабочем столе. При разблокировке происходит плавный переход. Включи переключатель и выбери готовую пару или настрой каждую сторону сам. Виджетам можно задать, на каком экране они видны (в редакторе виджета, вкладка «Место»).").let { c ->
+            ui.toggle(c, "Включить парные обои", p.pair) { v -> p.pair = v; r.setLocked(false, false); fillDesign(a) }
+        }
+        ui.section(a, "Готовые пары", !p.pair).let { c ->
+            for (t in PairKit.ALL) ui.btn(c, t.name, false) { PairKit.apply(p, t); r.setLocked(false, false); fillDesign(a) }
+            ui.btn(c, "Планета приближается", false) { Themes.apply(p, Themes.ALL.first { it.name == "Планета: приближение" }); fillDesign(a) }
+            ui.btn(c, "Подарок → Сердце", false) { Themes.apply(p, Themes.ALL.first { it.name == "Сюрприз" }); fillDesign(a) }
         }
         if (!p.pair) return
-        ui.card(a, "", "Показать в предпросмотре").let { c ->
+        ui.section(a, "Предпросмотр перехода").let { c ->
             ui.chips(c, listOf("Блокировка", "Рабочий стол", "▶ Переход"), -1) { i ->
                 when (i) { 0 -> r.setLocked(true, false); 1 -> r.setLocked(false, false); else -> { r.setLocked(true, false); r.setLocked(false, true) } }
             }
+            ui.slider(c, "прокрутить вручную", 0f, 1f, 0f, { v -> pct(v) }) { v -> r.scrubPair(v) }
         }
-        ui.card(a, "", "Экран блокировки").let { c ->
+        ui.section(a, "Экран блокировки").let { c ->
             val names = listOf("Та же") + (0 until Formats.SCENES.size).map { sceneLabel(it) }
             var s = 0
             while (s < names.size) {
@@ -687,21 +795,28 @@ class MainActivity : Activity() {
                 ui.chips(c, part, if ((p.lockScene + 1) in base until base + part.size) p.lockScene + 1 - base else -1) { k -> p.lockScene = base + k - 1; fillDesign(a) }
                 s += 4
             }
+            ui.toggle(c, "Свой цвет на блокировке", p.lockColorOn) { v -> p.lockColorOn = v; fillDesign(a) }
+            if (p.lockColorOn) ui.swatches(c, Prefs.PALETTE, Prefs.PALETTE.indexOf(p.lockColor)) { i -> p.lockColor = Prefs.PALETTE[i] }
             ui.slider(c, "размер", 0.2f, 2f, p.lockScale) { v -> p.lockScale = v }
             ui.slider(c, "по горизонтали", 0f, 1f, p.lockX, { v -> pct(v) }) { v -> p.lockX = v }
             ui.slider(c, "по вертикали", 0f, 1f, p.lockY, { v -> pct(v) }) { v -> p.lockY = v }
             ui.slider(c, "яркость", 0.2f, 1f, p.lockBright, { v -> pct(v) }) { v -> p.lockBright = v }
             ui.slider(c, "скорость движения", 0f, 3f, p.lockSpeed) { v -> p.lockSpeed = v }
-            ui.toggle(c, "Показывать виджеты на блокировке", p.lockWidgets) { v -> p.lockWidgets = v }
+            ui.toggle(c, "Виджеты показывать и на блокировке", p.lockWidgets) { v -> p.lockWidgets = v }
         }
-        ui.card(a, "", "Переход").let { c ->
+        ui.section(a, "Переход").let { c ->
+            ui.chips(c, listOf("Плавно", "Приближение", "Сдвиг", "Вспышка"), p.pairStyle) { i -> p.pairStyle = i }
             ui.slider(c, "длительность", 0.3f, 3f, p.pairDur, { v -> "%.1f с".format(v) }) { v -> p.pairDur = v }
             ui.chips(c, listOf("Плавно", "Быстро", "Пружина", "Сразу"), p.pairEase) { i -> p.pairEase = i }
+        }
+        ui.section(a, "Быстрые действия", false).let { c ->
+            ui.btn(c, "ПОМЕНЯТЬ МЕСТАМИ БЛОКИРОВКУ И РАБОЧИЙ СТОЛ", false) { PairKit.swap(p); r.setLocked(false, false); fillDesign(a) }
+            ui.btn(c, "СДЕЛАТЬ БЛОКИРОВКУ КАК РАБОЧИЙ СТОЛ", false) { PairKit.copyHomeToLock(p); fillDesign(a) }
         }
     }
 
     private fun dsFine(a: LinearLayout) {
-        ui.card(a, "", "Тонкая настройка: " + Formats.SCENES[p.scene]).let { c ->
+        ui.section(a, "Тонкая настройка: " + Formats.SCENES[p.scene], false).let { c ->
             when (p.scene) {
                 0 -> ui.field(c, "Свой текст вместо кода", p.codeText) { s -> p.codeText = s.take(120) }
                 1 -> {
@@ -719,23 +834,33 @@ class MainActivity : Activity() {
                     ui.slider(c, "поворот", -1.6f, 1.6f, p.holeRoll, { v -> "" + (v * 57.3f).toInt() + "°" }) { v -> p.holeRoll = v }
                 }
                 7 -> ui.slider(c, "скорость вращения", 0f, 3f, p.modelSpin) { v -> p.modelSpin = v }
+                8 -> ui.note(c, "Настройки ASCII — в разделе «ASCII-режим» выше.")
                 else -> ui.slider(c, "скорость падения", 0.2f, 3f, p.speed) { v -> p.speed = v }
             }
         }
     }
 
+    private fun dsGestures(a: LinearLayout) {
+        ui.section(a, "Жесты на обоях", false,
+            "Двойное касание по обоям (на пустом месте рабочего стола) запускает выбранное действие. Работает, если лаунчер передаёт касания обоям.").let { c ->
+            ui.note(c, "Двойной тап:")
+            twoRows(c, listOf("Ничего", "Случайная тема", "Пауза / старт", "Следующая сборка", "Случайный цвет"), p.dblTap) { i -> p.dblTap = i }
+        }
+    }
+
     private fun dsBattery(a: LinearLayout) {
-        ui.card(a, "", "Статичные обои").let {
+        ui.section(a, "Статичные обои", false).let {
             ui.toggle(it, "Не двигаются (один кадр)", p.static) { v -> p.static = v }
             ui.slider(it, "какой кадр показать", 0f, 20f, p.staticT, { v -> "" + v.toInt() + " с" }) { v -> p.staticT = v }
         }
-        ui.card(a, "", "Плавность и экономия").let {
+        ui.section(a, "Плавность и экономия").let {
             val f = listOf(30, 45, 60, 90, 120)
             ui.chips(it, f.map { x -> "$x" }, f.indexOf(p.fps).coerceAtLeast(0)) { i -> p.fps = f[i] }
             val ecos = listOf(0, 30, 60, 120)
             ui.chips(it, listOf("Не замирать", "30 с", "1 мин", "2 мин"), ecos.indexOf(p.eco).coerceAtLeast(0)) { i -> p.eco = ecos[i] }
             ui.chips(it, listOf("Лёгкое", "Баланс", "Красивое"), p.quality) { i -> p.quality = i }
             ui.toggle(it, "Экономить при низком заряде", p.saver) { v -> p.saver = v }
+            ui.btn(it, "ОПТИМИЗИРОВАТЬ СЕЙЧАС", false) { optimizeNow() }
         }
     }
 
@@ -821,6 +946,8 @@ class MainActivity : Activity() {
                 ui.slider(a, "по горизонтали", 0f, 1f, w.x, { v -> pct(v) }) { v -> w.x = v; save() }
                 ui.slider(a, "по вертикали", 0f, 1f, w.y, { v -> pct(v) }) { v -> w.y = v; save() }
                 if (w.type == 3) ui.field(a, "Текст", w.text) { s -> w.text = s.take(80); save() }
+                ui.note(a, "Показывать на:")
+                ui.chips(a, listOf("Везде", "Блокировка", "Раб. стол"), w.scr) { i -> w.scr = i; save() }
                 if (w.type == 12) ui.field(a, "Бегущий текст", w.text) { s -> w.text = s.take(80); save() }
                 if (w.type == 13) {
                     ui.btn(a, "ВЫБРАТЬ ДРУГОЕ ФОТО", false) { pickImage(idx) }
@@ -873,7 +1000,7 @@ class MainActivity : Activity() {
             0 -> Gallery.themes(this, ui, a, p) { changed -> if (changed) recreate() else pv?.invalidate() }
             1 -> {
                 val list = Presets.list(this)
-                ui.card(a, "", "Мои сборки").let { c ->
+                ui.section(a, "Мои сборки").let { c ->
                     for (f in list) {
                         val row = LinearLayout(this)
                         row.gravity = Gravity.CENTER_VERTICAL
@@ -889,7 +1016,7 @@ class MainActivity : Activity() {
                         ui.prompt("Название сборки", "например: Вечерняя", "") { n -> if (n.isNotEmpty()) { Presets.save(this, p, n); fillThemes(a) } }
                     }
                 }
-                ui.card(a, "", "Автосмена").let { c ->
+                ui.section(a, "Автосмена").let { c ->
                     ui.chips(c, listOf("Выкл", "Каждый раз", "Каждый час", "Каждый день"), p.shuffle) { i ->
                         p.shuffle = i
                         if (i > 0 && list.size < 2) ui.toast("Сохрани минимум 2 сборки")
@@ -897,7 +1024,7 @@ class MainActivity : Activity() {
                 }
             }
             else -> {
-                ui.card(a, "", "Темы приложения").let { c ->
+                ui.section(a, "Темы приложения").let { c ->
                     for (i in 0 until Skin.COUNT) {
                         val sd = Skin.def(i, p)
                         val row = LinearLayout(this)
@@ -917,14 +1044,14 @@ class MainActivity : Activity() {
                         c.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(8) })
                     }
                 }
-                ui.card(a, "", "Своя тема").let { c ->
+                ui.section(a, "Своя тема").let { c ->
                     ui.slider(c, "оттенок", 0f, 360f, p.customH, { v -> "" + v.toInt() + "°" }) { v -> p.customH = v }
                     ui.slider(c, "насыщенность", 0f, 1f, p.customS, { v -> pct(v) }) { v -> p.customS = v }
                     ui.slider(c, "яркость акцента", 0.3f, 1f, p.customV, { v -> pct(v) }) { v -> p.customV = v }
                     ui.slider(c, "прозрачность панелей", 0.3f, 1f, p.customA, { v -> pct(v) }) { v -> p.customA = v }
                     ui.btn(c, "ПРИМЕНИТЬ СВОЮ ТЕМУ", true) { applySkin(Skin.CUSTOM) }
                 }
-                ui.card(a, "", "Акцент и углы").let { c ->
+                ui.section(a, "Акцент и углы").let { c ->
                     ui.swatches(c, Prefs.PALETTE, Prefs.PALETTE.indexOf(p.accentCustom)) { i -> p.accentCustom = Prefs.PALETTE[i]; recreate() }
                     ui.swatches(c, Prefs.PALETTE2, Prefs.PALETTE2.indexOf(p.accentCustom)) { i -> p.accentCustom = Prefs.PALETTE2[i]; recreate() }
                     ui.btn(c, "АКЦЕНТ ИЗ ТЕМЫ", false) { p.accentCustom = 0; recreate() }
@@ -1031,6 +1158,7 @@ class MainActivity : Activity() {
             }
             2 -> importFile(uri)
             9 -> handleImagePick(uri)
+            10 -> handleAsciiPick(uri)
             8 -> ModelImport(this, ui, p) { showTab(tab) }.fromUri(uri)
             3 -> {
                 val data = pendingBytes

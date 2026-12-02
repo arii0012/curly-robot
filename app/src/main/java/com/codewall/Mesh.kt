@@ -232,10 +232,10 @@ class Mesh(val v: FloatArray, val t: IntArray) {
     }
 
     companion object {
-        val BUILTIN_NAMES = listOf("Кристалл", "Бублик", "Икосаэдр", "Сердце")
+        val BUILTIN_NAMES: List<String> get() = MeshKit.NAMES
         private const val TAU = 6.2831855f
 
-        fun builtin(i: Int): Mesh = when (i) { 0 -> crystal(); 1 -> torus(); 2 -> icosahedron(); else -> heart() }
+        fun builtin(i: Int): Mesh = when (i) { 0 -> crystal(); 1 -> torus(); 2 -> icosahedron(); 3 -> heart(); else -> MeshKit.build(i) }
 
         private fun crystal(): Mesh {
             val n = 8

@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 
 /** Частичные сцены: 1 — чёрная дыра, 2 — подарок → фигура, 3 — сердце из слов. Всё рисуется пачками (drawPoints). */
 class Scenes(private val ctx: Context, private val prefs: Prefs) {
-    private val built = BooleanArray(8)
+    private val built = BooleanArray(9)
     private val rnd = Random(11)
     private val pp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val gp = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -27,6 +27,53 @@ class Scenes(private val ctx: Context, private val prefs: Prefs) {
 
     fun reload() { built.fill(false) }
 
+    // ---------- сцена «ASCII-фото»: картинка, из которой ASCII-режим делает символы ----------
+    private var photo: Bitmap? = null
+    private val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val photoRect = RectF()
+
+    private fun demoPhoto(): Bitmap {
+        val sz = 512
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = SweepGradient(sz / 2f, sz / 2f, intArrayOf(0xFFFF3D9A.toInt(), 0xFF7B2CFF.toInt(), 0xFF16D9FF.toInt(), 0xFFFF9AD5.toInt(), 0xFF7B2CFF.toInt(), 0xFFFF3D9A.toInt()), null)
+        cv.drawRect(0f, 0f, sz.toFloat(), sz.toFloat(), p)
+        p.shader = null
+        val ring = intArrayOf(0xFFFFFFFF.toInt(), 0xFF2B1BFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF16D9FF.toInt(), 0xFF2B1BFF.toInt(), 0xFFFFE94D.toInt(), 0xFF2B1BFF.toInt(), 0xFFFFFFFF.toInt())
+        for (i in ring.indices) { p.color = ring[i]; cv.drawCircle(sz / 2f, sz / 2f, sz * 0.44f * (1f - i / ring.size.toFloat()), p) }
+        return bmp
+    }
+
+    private fun buildPhoto() {
+        photo?.recycle()
+        photo = null
+        val name = prefs.asciiImg
+        if (name.isNotEmpty()) photo = ImageStore.load(ctx, name)
+        if (photo == null) photo = demoPhoto()
+    }
+
+    private fun drawPhoto(c: Canvas, w: Float, h: Float, t: Float) {
+        val b = photo ?: return
+        val anim = prefs.asciiAnim
+        var zoom = 1.02f
+        when (anim) {
+            1 -> zoom = 1.05f + 0.04f * sin(t * 0.8f)
+            3 -> {
+                val ph = (t % 24f) / 12f
+                val u = (if (ph > 1f) 2f - ph else ph).coerceIn(0f, 1f)
+                val e = 1f - (1f - u) * (1f - u) * (1f - u)
+                zoom = 2.2f - 1.2f * e
+            }
+        }
+        val dx = if (anim == 2) sin(t * 0.3f) * w * 0.03f else 0f
+        val dy = if (anim == 2) cos(t * 0.23f) * h * 0.02f else 0f
+        val k = max(w / b.width, h / b.height) * zoom * (if (anim == 2) 1.06f else 1f)
+        val hw = b.width * k / 2f; val hh = b.height * k / 2f
+        photoRect.set(w / 2f - hw + dx, h / 2f - hh + dy, w / 2f + hw + dx, h / 2f + hh + dy)
+        c.drawBitmap(b, null, photoRect, photoPaint)
+    }
+
     private fun density(): Float {
         val q = when (prefs.quality) { 0 -> 0.6f; 2 -> 1.3f; else -> 1f }
         return prefs.density * q * PerformanceGuard.scale
@@ -34,13 +81,13 @@ class Scenes(private val ctx: Context, private val prefs: Prefs) {
 
     fun draw(type: Int, c: Canvas, w: Float, h: Float, t: Float, cyFrac: Float) {
         if (!built[type]) {
-            when (type) { 1 -> buildHole(); 2 -> buildGift(); 3 -> buildHeart(); 4 -> buildPlanet(); 5 -> buildGalaxy(); 6 -> buildMatrix(); else -> model.build() }
+            when (type) { 1 -> buildHole(); 2 -> buildGift(); 3 -> buildHeart(); 4 -> buildPlanet(); 5 -> buildGalaxy(); 6 -> buildMatrix(); 7 -> model.build(); else -> buildPhoto() }
             built[type] = true
         }
         c.drawColor(Color.BLACK)
         when (type) {
             1 -> drawHole(c, w, h, t, cyFrac); 2 -> drawGift(c, w, h, t, cyFrac); 3 -> drawHeart(c, w, h, t, cyFrac)
-            4 -> drawPlanet(c, w, h, t, cyFrac); 5 -> drawGalaxy(c, w, h, t, cyFrac); 6 -> drawMatrix(c, w, h, t, cyFrac); else -> model.draw(c, w, h, t, cyFrac)
+            4 -> drawPlanet(c, w, h, t, cyFrac); 5 -> drawGalaxy(c, w, h, t, cyFrac); 6 -> drawMatrix(c, w, h, t, cyFrac); 7 -> model.draw(c, w, h, t, cyFrac); else -> drawPhoto(c, w, h, t)
         }
     }
 
