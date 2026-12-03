@@ -42,6 +42,15 @@ class MainActivity : Activity() {
     private var extDepth = 40
     private var started = false
     private var awaitingInstall = false
+    private lateinit var dock: GlassDock
+    private lateinit var overlay: InstallOverlay
+    private lateinit var rootCol: LinearLayout
+    private var navBar: LinearLayout? = null
+    private var launchBtn: LaunchButton? = null
+    private var presetSel = 0
+    private var proOpen = false
+    private val dockItems = listOf("⌂" to "Главная", "✎" to "Холст", "✦" to "Стиль и шейдеры", "⇄" to "Парные обои",
+        "▣" to "Виджеты", "⚙" to "Экран и жесты", "◐" to "Темы", "☺" to "Профиль")
     private lateinit var rootFrame: FrameLayout
     private lateinit var backdrop: ThemeBackdrop
     private var pendingBytes: ByteArray? = null
@@ -61,6 +70,7 @@ class MainActivity : Activity() {
         backdrop.running = p.uiAnim
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
+        rootCol = root
 
         // верхняя панель: название, подсказка, быстрые настройки, применить
         val bar = LinearLayout(this)
@@ -79,6 +89,7 @@ class MainActivity : Activity() {
         val nav = LinearLayout(this)
         nav.setBackgroundColor(ui.PANEL)
         root.addView(nav, LinearLayout.LayoutParams(-1, ui.dp(60)))
+        navBar = nav
         val items = listOf("⌂" to "Главная", "✎" to "Дизайн", "▣" to "Виджеты", "◐" to "Темы", "☺" to "Профиль")
         for (i in items.indices) {
             val tv = TextView(this)
@@ -90,6 +101,11 @@ class MainActivity : Activity() {
         }
         rootFrame.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
         rootFrame.addView(root, FrameLayout.LayoutParams(-1, -1))
+        dock = GlassDock(this, ui, dockItems) { i -> dockPick(i) }
+        rootFrame.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END))
+        overlay = InstallOverlay(this, ui)
+        rootFrame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        applyDockPrefs()
         setContentView(rootFrame)
         // плавное появление после смены темы
         rootFrame.alpha = 0f
@@ -112,7 +128,7 @@ class MainActivity : Activity() {
         backdrop.invalidate()
         if (awaitingInstall) {
             awaitingInstall = false
-            if (isActive()) { Banner.show(rootFrame, ui, "Успешно! Всё сделано, живые обои запущены"); if (tab == 0) showTab(0) }
+            waitInstall(0)
         } else if (started && (tab == 0)) showTab(0)
         started = true
     }
@@ -145,6 +161,7 @@ class MainActivity : Activity() {
         } else frame.addView(sv)
         when (i) { 0 -> pageHome(); 1 -> pageDesign(); 2 -> pageWidgets(); 3 -> pageThemes(); else -> pageProfile() }
         ui.stagger(content)
+        dock.selected = dockIndex()
     }
 
     private fun previewCard(frac: Float, into: LinearLayout = content) {
@@ -259,6 +276,98 @@ class MainActivity : Activity() {
     }
 
     // ================= ГЛАВНАЯ =================
+    private fun dockPick(i: Int) {
+        editing = -1
+        when (i) {
+            0 -> showTab(0)
+            1 -> { sub = 0; showTab(1) }
+            2 -> { sub = 1; showTab(1) }
+            3 -> { sub = 3; showTab(1) }
+            4 -> showTab(2)
+            5 -> { sub = 2; showTab(1) }
+            6 -> showTab(3)
+            else -> showTab(4)
+        }
+    }
+
+    private fun dockIndex(): Int = when (tab) {
+        0 -> 0
+        1 -> when (sub) { 0 -> 1; 1 -> 2; 3 -> 3; else -> 5 }
+        2 -> 4
+        3 -> 6
+        else -> 7
+    }
+
+    private fun applyDockPrefs() {
+        val bottom = p.dockSide == 2
+        navBar?.visibility = if (bottom) View.VISIBLE else View.GONE
+        dock.visibility = if (bottom) View.GONE else View.VISIBLE
+        dock.side = if (p.dockSide == 1) 1 else 0
+        dock.glass = p.dockGlass; dock.radius = p.dockRadius; dock.iconScale = p.dockIcon; dock.autoHide = p.dockAuto
+        (dock.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER_VERTICAL or (if (p.dockSide == 1) Gravity.START else Gravity.END)
+        dock.relayout()
+        val pad = if (bottom) 0 else ui.dp((46 * p.dockIcon + 10).toInt())
+        rootCol.setPadding(if (p.dockSide == 1) pad else 0, 0, if (p.dockSide == 0) pad else 0, 0)
+        dock.selected = dockIndex()
+    }
+
+    private fun dockSettings(a: LinearLayout) {
+        ui.section(a, "Интерфейс: панель и стекло", false,
+            "Боковая стеклянная панель всегда под рукой: нажми ≡, чтобы раскрыть подписи. Здесь можно выбрать сторону (или обычное меню снизу), матовость и скругление стекла, размер значков и автоскрытие.").let { c ->
+            ui.note(c, "Где панель")
+            ui.chips(c, listOf("Справа", "Слева", "Снизу"), p.dockSide) { i -> p.dockSide = i; applyDockPrefs() }
+            ui.slider(c, "матовость стекла", 0f, 1f, p.dockGlass, { v -> pct(v) }) { v -> p.dockGlass = v; dock.glass = v; dock.invalidate() }
+            ui.slider(c, "скругление", 0f, 1f, p.dockRadius, { v -> pct(v) }) { v -> p.dockRadius = v; dock.radius = v; dock.invalidate() }
+            ui.slider(c, "размер значков", 0.8f, 1.4f, p.dockIcon, { v -> pct(v) }) { v -> p.dockIcon = v; applyDockPrefs() }
+            ui.toggle(c, "Автоскрытие панели", p.dockAuto) { v -> p.dockAuto = v; dock.autoHide = v }
+        }
+    }
+
+    private fun waitInstall(n: Int) {
+        if (n == 0) overlay.showWaiting("Проверяю установку…", "Это займёт секунду")
+        if (isActive()) { overlay.showSuccess("Успешно! Обои запущены"); if (tab == 0) showTab(0); return }
+        if (n >= 8) {
+            overlay.showFail("Обои не установлены", "Нажми «Запустить» и в системном окне выбери «Установить».")
+            if (tab == 0) showTab(0)
+            return
+        }
+        rootFrame.postDelayed({ waitInstall(n + 1) }, 350)
+    }
+
+    private fun stopWallpaper() {
+        AlertDialog.Builder(this).setTitle("Убрать живые обои?")
+            .setMessage("Вернётся стандартный фон системы. Свои обои можно запустить снова кнопкой «Запустить».")
+            .setPositiveButton("УБРАТЬ") { _, _ ->
+                try { android.app.WallpaperManager.getInstance(this).clear() } catch (e: Throwable) { CrashLog.add(this, "Снятие обоев", e) }
+                launchBtn?.setRunning(false, true)
+                ui.toast("Живые обои убраны")
+                if (tab == 0) showTab(0)
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun stepsDialog(st: List<Pair<String, Boolean>>) {
+        AlertDialog.Builder(this).setTitle("Первые шаги")
+            .setMessage(st.joinToString("\n") { (if (it.second) "✓  " else "○  ") + it.first })
+            .setPositiveButton("ОБУЧЕНИЕ") { _, _ -> Tutorial.show(rootFrame, ui, p) { } }
+            .setNeutralButton("СКРЫТЬ") { _, _ -> p.tutHide = true; showTab(0) }
+            .setNegativeButton("ЗАКРЫТЬ", null).show()
+    }
+
+    private fun moreSheet() {
+        val names = arrayOf("Обычные (статичные) обои", "Мои сборки", "Поделиться (.poa)", "Прошлые обои", "Оптимизировать сейчас", "Обучение")
+        AlertDialog.Builder(this).setTitle("Ещё").setItems(names) { _, i ->
+            when (i) {
+                0 -> staticDialog()
+                1 -> { tsub = 1; showTab(3) }
+                2 -> exportPoa()
+                3 -> restorePrevious()
+                4 -> optimizeNow()
+                else -> Tutorial.show(rootFrame, ui, p) { }
+            }
+        }.show()
+    }
+
     private fun quickSheet() {
         val box = vbox()
         box.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(4))
@@ -293,31 +402,28 @@ class MainActivity : Activity() {
         col.addView(t1); col.addView(t2)
         head.addView(col)
         content.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(4) })
-        previewCard(0.34f)
-        ui.btn(content, if (act) "✦  ПРИМЕНИТЬ ЗАНОВО" else "✦  УСТАНОВИТЬ ОБОИ", true) { applyWallpaper() }
+        previewCard(0.36f)
+        val lb = LaunchButton(this, ui) { running -> if (running) stopWallpaper() else applyWallpaper() }
+        lb.setRunning(act, false)
+        launchBtn = lb
+        content.addView(lb, LinearLayout.LayoutParams(-1, ui.dp(58)).apply { topMargin = ui.dp(4); bottomMargin = ui.dp(12) })
         val st = Tutorial.steps(p, act, Widgets.load(p).size)
         val done = st.count { it.second }
         if (!p.tutHide && done < st.size) {
-            ui.section(content, "Первые шаги: $done из ${st.size}", true).let { c ->
-                for (x in st) ui.note(c, (if (x.second) "✓  " else "○  ") + x.first).setTextColor(if (x.second) ui.G else ui.DIM)
-                val row = LinearLayout(this)
-                ui.small(row, "ОБУЧЕНИЕ") { Tutorial.show(rootFrame, ui, p) { } }
-                ui.small(row, "СКРЫТЬ") { p.tutHide = true; showTab(0) }
-                c.addView(row)
-            }
+            val chip = TextView(this)
+            chip.text = "Первые шаги  $done / ${st.size}   ›"
+            chip.textSize = 13f; chip.setTextColor(ui.G); chip.gravity = Gravity.CENTER
+            chip.background = ui.bg(ui.PANEL, ui.LINE, 18)
+            chip.setPadding(0, ui.dp(10), 0, ui.dp(10))
+            chip.setOnClickListener { ui.hap(chip); stepsDialog(st) }
+            content.addView(chip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(12) })
         }
         val r1 = LinearLayout(this)
-        ui.tile4(r1, "⤢", "Разметка") { startActivity(Intent(this, LayoutActivity::class.java)) }
-        ui.tile4(r1, "🎲", "Удиви меня") { surprise() }
-        ui.tile4(r1, "🔗", "Пара") { sub = 3; showTab(1) }
-        ui.tile4(r1, "⬇", "Кадр") { saveFrame() }
-        content.addView(r1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(6) })
-        val r2 = LinearLayout(this)
-        ui.tile4(r2, "🖼", "Обычные") { staticDialog() }
-        ui.tile4(r2, "★", "Сборки") { tsub = 1; showTab(3) }
-        ui.tile4(r2, "⇪", "Поделиться") { exportPoa() }
-        ui.tile4(r2, "↩", "Прошлые") { restorePrevious() }
-        content.addView(r2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(6) })
+        ui.iconAction(r1, "🎲", "Удиви меня") { surprise() }
+        ui.iconAction(r1, "⤢", "Разметка") { startActivity(Intent(this, LayoutActivity::class.java)) }
+        ui.iconAction(r1, "⬇", "Кадр") { saveFrame() }
+        ui.iconAction(r1, "⋯", "Ещё") { moreSheet() }
+        content.addView(r1, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun surprise() {
@@ -377,7 +483,7 @@ class MainActivity : Activity() {
     private fun pageDesign() {
         if (sub > 3) sub = 0
         val a = vbox()
-        ui.seg(content, listOf("Сцена", "Стиль", "Экран", "Пара"), sub) { i -> sub = i; fillDesign(a) }
+        ui.seg(content, listOf("Сцена", "Стиль", "Экран", "Пара"), sub) { i -> sub = i; dock.selected = dockIndex(); fillDesign(a) }
         content.addView(a)
         fillDesign(a)
     }
@@ -449,11 +555,11 @@ class MainActivity : Activity() {
                 tv.setTextColor(if (p.modelId == f.first) ui.TXT else ui.DIM); tv.textSize = 15f
                 tv.setOnClickListener { p.modelId = f.first; fillDesign(a) }
                 row.addView(tv, LinearLayout.LayoutParams(0, -2, 1f))
-                ui.small(row, "УДАЛИТЬ") {
+                row.addView(DeleteButton(this, ui) {
                     ModelStore.delete(this, f.first)
                     if (p.modelId == f.first) p.modelId = "m:0"
                     fillDesign(a)
-                }
+                }, LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)))
                 c.addView(row, LinearLayout.LayoutParams(-1, ui.dp(44)))
             }
         }
@@ -588,7 +694,7 @@ class MainActivity : Activity() {
                 i += 3
             }
         }
-        ui.field(c, "Поиск фигур…", "") { q -> query = q.trim(); fill() }
+        ui.search(c, "Поиск по фигурам…") { q -> query = q.trim(); fill() }
         c.addView(grid)
         fill()
     }
@@ -724,6 +830,15 @@ class MainActivity : Activity() {
 
     private fun dsColor(a: LinearLayout) {
         ui.section(a, "Цвет").let {
+            val sph = ColorSphereView(this, ui) { mode, col ->
+                when (mode) { 0 -> p.colShadow = col; 2 -> p.colGlow = col; else -> { p.colorInt = col; p.rainbow = false } }
+            }
+            sph.setColors(if (p.colShadow != 0) p.colShadow else 0xFF1A1030.toInt(), p.colorInt,
+                if (p.colGlow != 0) p.colGlow else lerpColor(p.colorInt, Color.WHITE, 0.5f))
+            it.addView(sph, LinearLayout.LayoutParams(-1, -2))
+            ui.note(it, "Неоновые пары цветов")
+            ColorPills.add(it, ui, -1) { _, c1, c2 -> p.colorInt = c1; p.colGlow = c2; p.rainbow = false; colorChanged(a) }
+            ui.note(it, "Быстрые цвета")
             ui.swatches(it, Prefs.PALETTE, Prefs.PALETTE.indexOf(p.colorInt)) { i -> p.colorInt = Prefs.PALETTE[i]; p.rainbow = false; colorChanged(a) }
             ui.swatches(it, Prefs.PALETTE2, Prefs.PALETTE2.indexOf(p.colorInt)) { i -> p.colorInt = Prefs.PALETTE2[i]; p.rainbow = false; colorChanged(a) }
             ui.field(it, "Свой цвет, например #FF8800", String.format("#%06X", p.colorInt and 0xFFFFFF)) { s ->
@@ -959,6 +1074,21 @@ class MainActivity : Activity() {
                     ui.slider(a, "изгиб по дуге", -180f, 180f, w.pa, { v -> "" + v.toInt() + "°" }) { v -> w.pa = v; save() }
                     ui.slider(a, "3D-тень (глубина)", 0f, 1f, w.pb, { v -> pct(v) }) { v -> w.pb = v; save() }
                 }
+                if (!proOpen) ui.btn(a, "⚙  ГЛУБОКАЯ НАСТРОЙКА (PRO)", false) { proOpen = true; fillWidget(a, wl, idx) }
+                else ui.section(a, "Pro-студия", true,
+                    "Полный набор параметров элемента: 3D-наклон, глубина, скорость и фаза анимации, режим смешивания, тень, реакция на гироскоп и на нажатия по обоям.").let { c ->
+                    ui.slider(c, "3D-наклон по X", -60f, 60f, w.tiltX, { v -> "" + v.toInt() + "°" }) { v -> w.tiltX = v; save() }
+                    ui.slider(c, "3D-наклон по Y", -60f, 60f, w.tiltY, { v -> "" + v.toInt() + "°" }) { v -> w.tiltY = v; save() }
+                    ui.slider(c, "глубина (ближе / дальше)", -1f, 1f, w.depth, { v -> "%.2f".format(v) }) { v -> w.depth = v; save() }
+                    ui.slider(c, "скорость анимации", 0.2f, 3f, w.spd) { v -> w.spd = v; save() }
+                    ui.slider(c, "фаза анимации", 0f, 1f, w.phase, { v -> pct(v) }) { v -> w.phase = v; save() }
+                    ui.slider(c, "тень", 0f, 1f, w.shd, { v -> pct(v) }) { v -> w.shd = v; save() }
+                    ui.slider(c, "реакция на гироскоп", 0f, 1f, w.gyro, { v -> pct(v) }) { v -> w.gyro = v; save() }
+                    ui.note(c, "Режим смешивания")
+                    twoRows(c, listOf("Обычное", "Сложение", "Экран", "Умножение", "Наложение", "Светлее", "Темнее"), w.blend) { i -> w.blend = i; save() }
+                    ui.toggle(c, "Пульс при нажатии на обои", w.tapPulse) { v -> w.tapPulse = v; save() }
+                    ui.btn(c, "СВЕРНУТЬ PRO", false) { proOpen = false; fillWidget(a, wl, idx) }
+                }
                 if (w.type == 7) {
                     val parts = w.text.split(';')
                     val date = parts[0]
@@ -1001,19 +1131,27 @@ class MainActivity : Activity() {
             1 -> {
                 val list = Presets.list(this)
                 ui.section(a, "Мои сборки").let { c ->
-                    for (f in list) {
-                        val row = LinearLayout(this)
-                        row.gravity = Gravity.CENTER_VERTICAL
-                        val tv = TextView(this)
-                        tv.text = f.name; tv.setTextColor(ui.TXT); tv.textSize = 15f
-                        tv.setOnClickListener { Presets.apply(this, p, f.file); r.reload(); ui.toast(f.name) }
-                        row.addView(tv, LinearLayout.LayoutParams(0, -2, 1f))
-                        ui.small(row, "ПРИМЕНИТЬ") { Presets.apply(this, p, f.file); r.reload(); ui.toast(f.name) }
-                        ui.small(row, "УДАЛИТЬ") { Presets.delete(this, f.file); fillThemes(a) }
-                        c.addView(row, LinearLayout.LayoutParams(-1, ui.dp(44)))
+                    if (list.isEmpty()) ui.note(c, "Пока нет сохранённых сборок. Нажми «Сохранить текущие обои».")
+                    else {
+                        presetSel = presetSel.coerceIn(0, list.size - 1)
+                        c.addView(GlideCarousel(this, ui, list.map { it.name }, presetSel) { i -> presetSel = i }, LinearLayout.LayoutParams(-1, ui.dp(98)))
+                        ui.btn(c, "ПРИМЕНИТЬ ВЫБРАННУЮ", true) {
+                            val f = list[presetSel.coerceIn(0, list.size - 1)]
+                            Presets.apply(this, p, f.file); r.reload(); ui.toast(f.name)
+                        }
+                        val dr = LinearLayout(this)
+                        dr.gravity = Gravity.CENTER_VERTICAL
+                        val dt = TextView(this)
+                        dt.text = "Удалить выбранную: удерживай корзину"; dt.setTextColor(ui.DIM); dt.textSize = 13f
+                        dr.addView(dt, LinearLayout.LayoutParams(0, -2, 1f))
+                        dr.addView(DeleteButton(this, ui) {
+                            Presets.delete(this, list[presetSel.coerceIn(0, list.size - 1)].file)
+                            presetSel = 0; fillThemes(a)
+                        }, LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)))
+                        c.addView(dr)
                     }
                     ui.btn(c, "+ СОХРАНИТЬ ТЕКУЩИЕ ОБОИ", true) {
-                        ui.prompt("Название сборки", "например: Вечерняя", "") { n -> if (n.isNotEmpty()) { Presets.save(this, p, n); fillThemes(a) } }
+                        ui.prompt("Название сборки", "например: Вечерняя", "") { n -> if (n.isNotEmpty()) { Presets.save(this, p, n); presetSel = 0; fillThemes(a) } }
                     }
                 }
                 ui.section(a, "Автосмена").let { c ->
@@ -1051,7 +1189,7 @@ class MainActivity : Activity() {
                     ui.slider(c, "прозрачность панелей", 0.3f, 1f, p.customA, { v -> pct(v) }) { v -> p.customA = v }
                     ui.btn(c, "ПРИМЕНИТЬ СВОЮ ТЕМУ", true) { applySkin(Skin.CUSTOM) }
                 }
-                ui.section(a, "Акцент и углы").let { c ->
+                dockSettings(a); ui.section(a, "Акцент и углы").let { c ->
                     ui.swatches(c, Prefs.PALETTE, Prefs.PALETTE.indexOf(p.accentCustom)) { i -> p.accentCustom = Prefs.PALETTE[i]; recreate() }
                     ui.swatches(c, Prefs.PALETTE2, Prefs.PALETTE2.indexOf(p.accentCustom)) { i -> p.accentCustom = Prefs.PALETTE2[i]; recreate() }
                     ui.btn(c, "АКЦЕНТ ИЗ ТЕМЫ", false) { p.accentCustom = 0; recreate() }
@@ -1079,7 +1217,8 @@ class MainActivity : Activity() {
         }
         ui.card(content, "", "Файлы и обмен").let {
             ui.btn(it, "ИМПОРТ .poa / .poi", true) { pickFile() }
-            ui.btn(it, "ЭКСПОРТ ТЕКУЩИХ ОБОЕВ В .poa", false) { exportPoa() }
+            it.addView(ProgressButton(this, ui, "⬇  ЭКСПОРТ ОБОЕВ В .poa") { exportPoa() }, LinearLayout.LayoutParams(-1, ui.dp(50)).apply { bottomMargin = ui.dp(8) })
+            it.addView(ProgressButton(this, ui, "⬇  СОХРАНИТЬ КАДР В ГАЛЕРЕЮ") { saveFrame() }, LinearLayout.LayoutParams(-1, ui.dp(50)).apply { bottomMargin = ui.dp(8) })
             ui.btn(it, "ОТКАТИТЬ ПОСЛЕДНИЙ ПАК", false) {
                 if (p.restoreBackup()) { r.reload(); ui.toast("Откат выполнен"); showTab(4) } else ui.toast("Нечего откатывать")
             }

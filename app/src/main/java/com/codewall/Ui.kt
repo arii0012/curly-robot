@@ -295,30 +295,29 @@ class Ui(private val a: Activity) {
         c.addView(row, lp2)
     }
 
+    /** Капсульный слайдер: подпись и значение внутри, ползунок растёт под пальцем, на шагах вибрация. */
     fun slider(c: LinearLayout, label: String, lo: Float, hi: Float, v0: Float,
                fmt: (Float) -> String = { "%.1f×".format(it) }, onV: (Float) -> Unit) {
-        val head = TextView(a)
-        head.setTextColor(DIM)
-        fun show(v: Float) { head.text = label + "    " + fmt(v) }
-        show(v0)
-        val sb = SeekBar(a)
-        sb.max = 100
-        sb.progress = ((v0 - lo) / (hi - lo) * 100).toInt()
-        sb.progressTintList = ColorStateList.valueOf(G)
-        sb.thumbTintList = ColorStateList.valueOf(G)
-        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, pr: Int, u: Boolean) {
-                val v = lo + (hi - lo) * pr / 100f
-                show(v)
-                if (u) onV(v)
-            }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        c.addView(head)
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.bottomMargin = dp(8)
-        c.addView(sb, lp)
+        c.addView(CapsuleSlider(a, this, label, lo, hi, v0, fmt, onV), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(4) })
+    }
+
+    /** Раскрывающийся поиск с неоновой обводкой. */
+    fun search(c: LinearLayout, hint: String, onChange: (String) -> Unit) {
+        c.addView(NeonSearch(a, this, hint, onChange), LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
+    }
+
+    /** Круглая кнопка-иконка с подписью, без рамки. */
+    fun iconAction(row: LinearLayout, glyph: String, label: String, click: () -> Unit) {
+        val col = LinearLayout(a)
+        col.orientation = LinearLayout.VERTICAL; col.gravity = Gravity.CENTER
+        val g = TextView(a)
+        g.text = glyph; g.textSize = 22f; g.gravity = Gravity.CENTER; g.setTextColor(G); g.background = bg(PANEL, LINE, 28)
+        val l = TextView(a)
+        l.text = label; l.textSize = 11f; l.setTextColor(DIM); l.gravity = Gravity.CENTER; l.maxLines = 1
+        col.addView(g, LinearLayout.LayoutParams(dp(56), dp(56)))
+        col.addView(l, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        col.setOnClickListener { hap(col); click() }
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     fun toggle(c: LinearLayout, label: String, v0: Boolean, onChange: (Boolean) -> Unit) {

@@ -79,6 +79,14 @@ class Prefs(ctx: Context, name: String = "cfg") {
     var customA: Float get() = sf("customA", 0.7f); set(v) = pf("customA", v)
     var prevLive: String get() = ss("prevLive", ""); set(v) = ps("prevLive", v)
     var prevStatic: Boolean get() = sb("prevStatic", false); set(v) = pb("prevStatic", v)
+    // интерфейс: сайдбар и стекло, цвета свечения и тени
+    var dockSide: Int get() = si("dockSide", 0); set(v) = pi("dockSide", v)
+    var dockGlass: Float get() = sf("dockGlass", 0.5f); set(v) = pf("dockGlass", v)
+    var dockRadius: Float get() = sf("dockRadius", 1f); set(v) = pf("dockRadius", v)
+    var dockIcon: Float get() = sf("dockIcon", 1f); set(v) = pf("dockIcon", v)
+    var dockAuto: Boolean get() = sb("dockAuto", false); set(v) = pb("dockAuto", v)
+    var colGlow: Int get() = si("colGlow", 0); set(v) = pi("colGlow", v)
+    var colShadow: Int get() = si("colShadow", 0); set(v) = pi("colShadow", v)
     // ASCII-режим
     var asciiOn: Boolean get() = sb("asciiOn", false); set(v) = pb("asciiOn", v)
     var asciiCols: Int get() = si("asciiCols", 90); set(v) = pi("asciiCols", v)
@@ -167,7 +175,7 @@ class Prefs(ctx: Context, name: String = "cfg") {
             0xFFE040FB.toInt(), 0xFFFF8FC7.toInt(), 0xFFB0B8C0.toInt(), 0xFF8B5E3C.toInt()
         )
         val SKIP = setOf("backup", "author", "shuffleAt", "shuffleIdx", "prevLive", "prevStatic")
-        val PRESET_SKIP = SKIP + setOf("skin", "accentCustom", "corners", "skinWithTheme", "shuffle", "hud", "uiAnim", "customH", "customS", "customV", "customA", "skinV2", "tutSeen", "tutHide", "tutSteps")
+        val PRESET_SKIP = SKIP + setOf("skin", "accentCustom", "corners", "skinWithTheme", "shuffle", "hud", "uiAnim", "customH", "customS", "customV", "customA", "skinV2", "tutSeen", "tutHide", "tutSteps", "dockSide", "dockGlass", "dockRadius", "dockIcon", "dockAuto")
         val RELOAD_KEYS = setOf("scene", "shapeA", "shapeB", "stamp", "quality", "target", "words", "message", "label", "density", "colorInt", "planetStyle", "ring", "codeText", "holeRings", "giftShape", "heartShape", "galVar", "mxVar", "moon", "modelId", "modelAxis", "asciiImg")
     }
 }

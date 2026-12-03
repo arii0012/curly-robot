@@ -210,14 +210,15 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
             glowP.shader = null
             glowP.style = Paint.Style.FILL
             for (i in 0..2) {
-                glowP.color = Color.argb(34, 0, 0, 0)
+                glowP.color = withAlpha(if (prefs.colShadow != 0) prefs.colShadow else Color.BLACK, 34)
                 rect.set(cx - s * (0.95f - 0.17f * i), sy0 - s * (0.22f - 0.06f * i), cx + s * (0.95f - 0.17f * i), sy0 + s * (0.22f - 0.06f * i))
                 c.drawOval(rect, glowP)
             }
         } else {
-            val key = ((cx.toInt() * 31 + cy.toInt()) * 31 + s.toInt()) * 31 + base
+            val gcol = if (prefs.colGlow != 0) prefs.colGlow else base
+            val key = (((cx.toInt() * 31 + cy.toInt()) * 31 + s.toInt()) * 31 + base) * 31 + gcol
             if (glowSh == null || key != glowKey) {
-                glowSh = RadialGradient(cx, cy, s * 1.7f, (base and 0x00FFFFFF) or 0x44000000, base and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                glowSh = RadialGradient(cx, cy, s * 1.7f, (gcol and 0x00FFFFFF) or 0x44000000, gcol and 0x00FFFFFF, Shader.TileMode.CLAMP)
                 glowKey = key
             }
             glowP.style = Paint.Style.FILL

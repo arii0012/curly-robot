@@ -180,10 +180,10 @@ object Formats {
             if (la.length() > Widgets.MAX) throw Invalid("слишком много виджетов")
             for (k in 0 until la.length()) {
                 val it = la.optJSONObject(k) ?: throw Invalid("виджет повреждён")
-                onlyKeys(it, setOf("t", "s", "c", "z", "x", "y", "a", "tx", "f", "o", "pl", "r", "g", "fx", "c2", "ex", "pa", "pb", "sc"))
+                onlyKeys(it, setOf("t", "s", "c", "z", "x", "y", "a", "tx", "f", "o", "pl", "r", "g", "fx", "c2", "ex", "pa", "pb", "sc", "tX", "tY", "zd", "sp", "ph", "bl", "sh", "gy", "tpl"))
                 num(it, "t", 0.0, 14.0); num(it, "s", 0.0, 5.0); num(it, "c", Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble())
                 num(it, "z", 0.4, 3.0); num(it, "x", 0.0, 1.0); num(it, "y", 0.0, 1.0); num(it, "a", 0.0, 8.0)
-                num(it, "f", 0.0, 9.0); num(it, "o", 0.2, 1.0); num(it, "pl", 0.0, 2.0); num(it, "r", -90.0, 90.0); bool(it, "g"); num(it, "fx", 0.0, 4.0); num(it, "ex", 0.0, 9.0); num(it, "pa", -180.0, 180.0); num(it, "pb", 0.0, 1.0); num(it, "sc", 0.0, 2.0); num(it, "c2", Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble())
+                num(it, "f", 0.0, 9.0); num(it, "o", 0.2, 1.0); num(it, "pl", 0.0, 2.0); num(it, "r", -90.0, 90.0); bool(it, "g"); num(it, "fx", 0.0, 4.0); num(it, "ex", 0.0, 9.0); num(it, "pa", -180.0, 180.0); num(it, "pb", 0.0, 1.0); num(it, "sc", 0.0, 2.0); num(it, "tX", -60.0, 60.0); num(it, "tY", -60.0, 60.0); num(it, "zd", -1.0, 1.0); num(it, "sp", 0.2, 3.0); num(it, "ph", 0.0, 1.0); num(it, "bl", 0.0, 6.0); num(it, "sh", 0.0, 1.0); num(it, "gy", 0.0, 1.0); bool(it, "tpl"); num(it, "c2", Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble())
                 if (it.has("tx")) { if (it.opt("tx") !is String) throw Invalid("текст виджета повреждён"); clean(it.getString("tx"), 80) }
             }
             widgets = w

@@ -96,6 +96,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     private var lastT = -1f
 
     fun poke(x: Float, y: Float) {
+        tapT = lastRenderT
         val i = rpI++ % 3
         rpX[i] = x; rpY[i] = y; rpT[i] = System.nanoTime()
     }
@@ -107,7 +108,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     fun swipe(dx: Float, dy: Float) { scenes.model.swipe(dx, dy) }
 
     /** Наклон телефона для 3D-модели (-1..1). */
-    fun setTilt(x: Float, y: Float) { scenes.model.setTilt(x, y) }
+    fun setTilt(x: Float, y: Float) { gTx = x; gTy = y; scenes.model.setTilt(x, y) }
 
     fun reload() {
         applyText()
@@ -203,6 +204,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         else 60000L - System.currentTimeMillis() % 60000L + 150L
 
     fun render(cOut: Canvas, w: Float, h: Float, t: Float) {
+        lastRenderT = t
         val st = System.nanoTime()
         tickTime()
         if (slotA == null) rebuildSlots()
@@ -503,8 +505,9 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
 
     private fun widgets(c: Canvas, w: Float, h: Float, t: Float) {
         val l = widgetList()
+        anyGyro = false
         if (l.isEmpty()) return
-        for (wd in l) one(c, w, h, t, wd)
+        for (wd in l) { if (wd.gyro > 0f) anyGyro = true; one(c, w, h, t, wd) }
     }
 
     private fun plateSize(wd: Wdg, u: Float) {
@@ -534,7 +537,8 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         pz[0] = hw; pz[1] = hh2
     }
 
-    private fun one(c: Canvas, w: Float, h: Float, t: Float, wd: Wdg) {
+    private fun one(c: Canvas, w: Float, h: Float, t0: Float, wd: Wdg) {
+        val t = t0 * wd.spd + wd.phase * 6.2831855f
         val u = min(w, h) * 0.06f * wd.size
         var col = wd.color
         if (wd.anim == 4) { hsv[0] = (t * 60f) % 360f; hsv[1] = 0.7f; hsv[2] = 1f; col = Color.HSVToColor(hsv) }
@@ -550,12 +554,25 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         op *= fa
         if (wd.anim == 5) op *= 0.65f + 0.35f * sin(t * 2.2f)
         if (wd.anim == 7 && ((t * 11f).toInt() * 7919) % 5 == 0) op *= 0.25f
-        val layer = op < 0.99f
-        if (layer) c.saveLayerAlpha(null, (op.coerceIn(0f, 1f) * 255f).toInt())
+        val layer = op < 0.99f || wd.blend != 0
+        if (wd.blend != 0) { blendP.xfermode = BLEND_X[wd.blend]; blendP.alpha = (op.coerceIn(0f, 1f) * 255f).toInt(); c.saveLayer(null, blendP) }
+        else if (layer) c.saveLayerAlpha(null, (op.coerceIn(0f, 1f) * 255f).toInt())
         c.save()
         c.translate(w * wd.x, h * wd.y + (if (wd.anim == 8) sin(t * 1.5f) * u * 0.25f else 0f))
         val rot = wd.rot + (if (wd.anim == 6) sin(t * 2f) * 6f else 0f)
         if (rot != 0f) c.rotate(rot)
+        // Pro: гироскоп-параллакс, 3D-наклон, глубина, пульс при нажатии
+        if (wd.gyro > 0f) c.translate(gTx * wd.gyro * u * 1.2f, -gTy * wd.gyro * u * 1.2f)
+        val tiltXd = wd.tiltX - (if (wd.gyro > 0f) gTy * wd.gyro * 18f else 0f)
+        val tiltYd = wd.tiltY + (if (wd.gyro > 0f) gTx * wd.gyro * 18f else 0f)
+        if (tiltXd != 0f || tiltYd != 0f || wd.depth != 0f) {
+            cam.save(); cam.rotateX(tiltXd); cam.rotateY(tiltYd); cam.translate(0f, 0f, -wd.depth * 3f)
+            cam.getMatrix(camM); cam.restore(); c.concat(camM)
+        }
+        if (wd.tapPulse) {
+            val dtp = t0 - tapT
+            if (dtp in 0f..1.4f) { val pk = 1f + 0.35f * exp(-dtp * 4f) * cos(dtp * 14f); c.scale(pk, pk) }
+        }
         if (wd.anim == 1) { val k = 1f + 0.06f * sin(t * 3f); c.scale(k, k) }
         if (wd.plate > 0) {
             plateSize(wd, u)
@@ -572,6 +589,11 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         if (gx != 0f) {
             c.save(); c.translate(-gx, 0f); paintWidget(c, t, u, wd, 0xFF00E5FF.toInt()); c.restore()
             c.translate(gx * 0.3f, 0f)
+        }
+        if (wd.shd > 0f) {
+            c.save(); c.translate(u * 0.14f, u * 0.18f)
+            paintWidget(c, t, u, wd, withAlpha(if (prefs.colShadow != 0) prefs.colShadow else Color.BLACK, (wd.shd * 170).toInt()))
+            c.restore()
         }
         paintWidget(c, t, u, wd, col)
         c.restore()
@@ -647,7 +669,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     private fun paintWidget(c: Canvas, t: Float, u: Float, wd: Wdg, col: Int) {
         curCol = col
         wp.style = Paint.Style.FILL; wp.shader = null; wp.color = col; wp.alpha = 255; wp.typeface = fonts[wd.font.coerceIn(0, fonts.size - 1)]
-        if (wd.glow) wp.setShadowLayer(u * 0.5f, 0f, 0f, col) else wp.clearShadowLayer()
+        if (wd.glow) wp.setShadowLayer(u * 0.5f, 0f, 0f, if (prefs.colGlow != 0) prefs.colGlow else col) else wp.clearShadowLayer()
         sp2.color = col; sp2.alpha = 255
         when (wd.type) {
             0 -> clock(c, t, u, wd, col)
@@ -749,6 +771,19 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
 
     // ---------- Неоновая кисть, картинки и текст-арт ----------
     private val neon = NeonBrush()
+    private val cam = android.graphics.Camera()
+    private val camM = Matrix()
+    private val blendP = Paint()
+    private val BLEND_X: Array<android.graphics.PorterDuffXfermode?> = arrayOf(null,
+        android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD), android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN),
+        android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY), android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.OVERLAY),
+        android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.LIGHTEN), android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DARKEN))
+    private var gTx = 0f
+    private var gTy = 0f
+    private var tapT = -9f
+    private var lastRenderT = 0f
+    /** true, если хотя бы у одного виджета включена реакция на гироскоп (сервис включает датчик). */
+    var anyGyro = false
     private val ascii = AsciiFx(ctx, prefs)
     private var neonSrc = ""
     private class ImgEntry { @Volatile var bmp: Bitmap? = null }
@@ -884,7 +919,7 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         if (wd.fx == 4) for (k in 2 downTo 1) { wp.color = col; wp.alpha = 70; artPass(c, s, curved, k * u * 0.08f, k * u * 0.08f) }
         val depth = (wd.pb * 14f).toInt()
         if (depth > 0) {
-            val dark = Color.rgb((Color.red(col) * 0.38f).toInt(), (Color.green(col) * 0.38f).toInt(), (Color.blue(col) * 0.38f).toInt())
+            val dark = if (prefs.colShadow != 0) prefs.colShadow else Color.rgb((Color.red(col) * 0.38f).toInt(), (Color.green(col) * 0.38f).toInt(), (Color.blue(col) * 0.38f).toInt())
             for (k in depth downTo 1) { wp.color = dark; artPass(c, s, curved, k * u * 0.035f, k * u * 0.045f) }
         }
         if (wd.fx == 1) {

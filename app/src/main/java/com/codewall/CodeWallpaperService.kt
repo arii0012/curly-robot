@@ -62,7 +62,7 @@ class CodeWallpaperService : WallpaperService() {
 
         /** Датчик наклона включён только когда виден экран и выбрана 3D-модель с наклоном. */
         private fun syncSensor() {
-            if (visible && prefs.modelGyro && wants3D() && !prefs.static) tilt.start() else tilt.stop()
+            if (visible && !prefs.static && ((prefs.modelGyro && wants3D()) || renderer.anyGyro)) tilt.start() else tilt.stop()
         }
 
         // журнал сбоев без спама: не чаще раза в 10 секунд
@@ -111,9 +111,19 @@ class CodeWallpaperService : WallpaperService() {
             }
         }
 
+        private var hintFps = 0
+
+        /** Подсказывает системе частоту кадров (Android 11+): на экранах 90/120 Гц обои идут плавнее. */
+        private fun applyFrameRate() {
+            val f = prefs.fps.coerceIn(10, 120)
+            if (f == hintFps || android.os.Build.VERSION.SDK_INT < 30) return
+            try { surfaceHolder.surface.setFrameRate(f.toFloat(), android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); hintFps = f } catch (e: Throwable) { }
+        }
+
         private fun wake() {
             shownAt = SystemClock.uptimeMillis()
             syncSensor()
+            applyFrameRate()
             if (visible) { h.removeCallbacks(tick); tick.run() }
         }
 
