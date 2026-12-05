@@ -60,7 +60,7 @@ object Themes {
             p.lockScene = t.lockScene; p.lockScale = t.lockScale; p.scale = t.homeScale
             p.lockX = 0.5f; p.posX = 0.5f; p.lockY = 0.34f; p.posY = 0.52f
             p.lockSpeed = 1.6f; p.pairDur = 1.4f; p.pairEase = 1; p.lockBright = 1f; p.lockWidgets = true
-        } else if (wasPair) { p.scale = 1f; p.posX = 0.5f; p.posY = 0.46f }
+        }
         p.stamp = System.currentTimeMillis()
         if (p.skinWithTheme && t.skin >= 0 && (p.skin != t.skin || p.accentCustom != 0)) {
             p.skin = t.skin; p.accentCustom = 0

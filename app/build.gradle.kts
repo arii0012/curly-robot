@@ -11,8 +11,8 @@ android {
         applicationId = "com.codewall"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "4.0-glass-studio"
+        versionCode = 13
+        versionName = "4.1-real-widgets"
     }
 
     compileOptions {

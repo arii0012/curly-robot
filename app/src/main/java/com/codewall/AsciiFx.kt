@@ -24,9 +24,20 @@ class AsciiFx(private val ctx: Context, private val prefs: Prefs) {
             " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
             " 01",
             " ░▒▓█",
-            " .,;:{}[]()<>/\\=+*#@"
+            " .,;:{}[]()<>/\\=+*#@",
+            " ⠁⠃⠇⠧⠷⠿⡿⣿",
+            " ｰｲｼﾄﾅﾍﾑﾒﾕﾖｾｻﾓﾜﾘﾝ",
+            " .,:;ьъиэюжшщыфЖШЩЭЮФ@",
+            " ·∘○◎◉●",
+            " 1747259360B8",
+            " ·+±×÷=≠≈∑∫∞#",
+            " ╴╶┈┉┅╪╬▒▓█",
+            " ·:+*✦★",
+            " ▁▂▃▄▅▆▇█",
+            " .'`,:;~="
         )
-        val RAMP_NAMES = listOf("Классика", "Подробно", "Двоичный", "Блоки", "Код")
+        val RAMP_NAMES = listOf("Классика", "Подробно", "Двоичный", "Блоки", "Код", "Брайль", "Катакана", "Кириллица", "Круги",
+            "Цифры", "Математика", "Линии", "Звёзды", "Столбики", "Лёгкие")
         val MODES = listOf("С картинки", "Терминал", "Акцент", "Радуга")
 
         private const val AGSL = """
@@ -91,6 +102,12 @@ half4 main(float2 fc) {
 
     fun active(sceneIsAscii: Boolean): Boolean = prefs.asciiOn || sceneIsAscii
 
+    /** Ширина ячейки символа в пикселях экрана (для привязки картинки к сетке). */
+    fun cellSize(w: Float): Float {
+        val modern = Build.VERSION.SDK_INT >= 33 && !shaderFailed
+        return w / (if (modern) prefs.asciiCols else min(prefs.asciiCols, 44)).coerceIn(30, 160)
+    }
+
     /** Готовит маленькую картинку и возвращает холст, в который нужно нарисовать сцену в координатах экрана w×h. */
     fun begin(w: Float, h: Float): Canvas {
         val modern = Build.VERSION.SDK_INT >= 33 && !shaderFailed
@@ -98,7 +115,8 @@ half4 main(float2 fc) {
         cw = w / cols
         chh = cw * 1.75f
         rows = maxOf(8, (h / chh).toInt() + 1)
-        val ow = cols * 2; val oh = rows * 2
+        val over = when (prefs.asciiQuality) { 0 -> 1; 2 -> 3; else -> 2 }
+        val ow = cols * over; val oh = rows * over
         var b = off
         if (b == null || b.width != ow || b.height != oh) {
             b?.recycle()

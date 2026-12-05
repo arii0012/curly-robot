@@ -148,6 +148,30 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     // ---------- парные обои ----------
     private fun lerp(a: Float, b: Float, k: Float) = a + (b - a) * k
 
+    private var tzOff = 0L
+    private var tzAt = 0L
+    private val rtp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+
+    private fun minuteOfDay(): Float {
+        val now = System.currentTimeMillis()
+        if (now - tzAt > 60000L) { tzOff = java.util.TimeZone.getDefault().getOffset(now).toLong(); tzAt = now }
+        return (((now + tzOff) % 86400000L + 86400000L) % 86400000L) / 60000f
+    }
+
+    /** Сила ночного затемнения 0..1: своё время начала и конца, плавный вход и выход. */
+    private fun nightK(): Float {
+        if (!prefs.night) return 0f
+        if (prefs.nightPreview) return 1f
+        val m = minuteOfDay()
+        val a = prefs.nightFrom.toFloat(); val b = prefs.nightTo.toFloat()
+        val f = max(1, prefs.nightFade).toFloat()
+        val inside = if (a <= b) (m >= a && m < b) else (m >= a || m < b)
+        if (!inside) return 0f
+        val sinceStart = (m - a + 1440f) % 1440f
+        val toEnd = (b - m + 1440f) % 1440f
+        return min(1f, min(sinceStart / f, toEnd / f)).coerceIn(0f, 1f)
+    }
+
     private fun lerpCol(a: Int, b: Int, k: Float): Int = Color.rgb(
         lerp(Color.red(a).toFloat(), Color.red(b).toFloat(), k).toInt(),
         lerp(Color.green(a).toFloat(), Color.green(b).toFloat(), k).toInt(),
@@ -257,8 +281,10 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
             neon.draw(c, w, h, t, prefs.brushSpeed, prefs.brushGlow, prefs.brushParticles)
         }
         if (asc != null) ascii.finish(cOut, w, h, t)
-        val dim = (((1f - br) * 255f).toInt() + (if (prefs.night && isNight) 110 else 0)).coerceIn(0, 235)
+        val nk = nightK()
+        val dim = (((1f - br) * 255f).toInt() + (nk * prefs.nightLevel * 235f).toInt()).coerceIn(0, 235)
         if (dim > 0) cOut.drawColor(dim shl 24)
+        if (nk > 0.01f && prefs.nightWarm > 0.01f) cOut.drawColor(withAlpha(0xFFFF8A2B.toInt(), (nk * prefs.nightWarm * 80f).toInt()))
         pairOn = pair; scrK = k.coerceIn(0f, 1f)
         widgets(cOut, w, h, t)
         ripples(cOut, w, h, colNow)
@@ -270,7 +296,10 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         if (a < 255) c.saveLayerAlpha(null, a)
         if (scene in 1..8) {
             c.save()
-            c.translate(cx - w / 2, cy - h * 0.46f)
+            // ASCII-картинка привязывается к сетке символов: при перемещении она не «дрожит»
+            val cell = if (scene == 8) ascii.cellSize(w) else 0f
+            val ddx = cx - w / 2; val ddy = cy - h * 0.46f
+            c.translate(if (cell > 0f) Math.round(ddx / cell) * cell else ddx, if (cell > 0f) Math.round(ddy / (cell * 1.75f)) * cell * 1.75f else ddy)
             c.scale(sc, sc, cx, cy)
             scenes.draw(scene, c, w, h, t, 0.46f)
             c.restore()
@@ -294,14 +323,73 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
     private fun ripples(c: Canvas, w: Float, h: Float, col: Int) {
         if (!prefs.touch) return
         val now = System.nanoTime()
+        val st = prefs.rippleStyle
+        val m = min(w, h)
         for (i in 0..2) {
             if (rpT[i] == 0L) continue
             val el = (now - rpT[i]) / 1e9f
-            if (el > 1.1f) { rpT[i] = 0L; continue }
-            val k = 1f - (1f - el / 1.1f).pow(3)
-            ripP.color = col; ripP.alpha = ((1f - k) * 200f).toInt()
-            ripP.strokeWidth = min(w, h) * 0.012f * (1f - k) + 2f
-            c.drawCircle(rpX[i], rpY[i], min(w, h) * 0.35f * k, ripP)
+            val dur = if (st == 3 || st == 9) 1.6f else 1.1f
+            if (el > dur) { rpT[i] = 0L; continue }
+            val u = el / dur
+            val k = 1f - (1f - u).pow(3)
+            val x = rpX[i]; val y = rpY[i]
+            ripP.style = Paint.Style.STROKE
+            when (st) {
+                0 -> { ripP.color = col; ripP.alpha = ((1f - k) * 200f).toInt(); ripP.strokeWidth = m * 0.012f * (1f - k) + 2f; c.drawCircle(x, y, m * 0.35f * k, ripP) }
+                1 -> for (j in 0..1) {
+                    val kk = (k - j * 0.18f).coerceIn(0f, 1f)
+                    ripP.color = col; ripP.alpha = ((1f - kk) * 190f).toInt(); ripP.strokeWidth = m * 0.01f * (1f - kk) + 2f
+                    c.drawCircle(x, y, m * 0.32f * kk, ripP)
+                }
+                2 -> {
+                    ripP.style = Paint.Style.FILL
+                    for (j in 0 until 10) {
+                        val a = j * 0.6283f + i
+                        val d = m * 0.3f * k
+                        ripP.color = col; ripP.alpha = ((1f - u) * 230f).toInt()
+                        c.drawCircle(x + cos(a) * d, y + sin(a) * d, m * 0.008f * (1f - u) + 2f, ripP)
+                    }
+                }
+                3, 4 -> {
+                    val g = if (st == 3) "♥" else "★"
+                    rtp.color = col; rtp.alpha = ((1f - u) * 235f).toInt()
+                    for (j in 0 until 5) {
+                        rtp.textSize = m * 0.045f * (1f - 0.3f * u)
+                        if (st == 3) c.drawText(g, x + (j - 2) * m * 0.05f + sin(el * 4f + j) * m * 0.02f, y - m * 0.25f * k * (0.6f + 0.1f * j), rtp)
+                        else { val a = j * 1.2566f + el * 2f; val d = m * 0.28f * k; c.drawText(g, x + cos(a) * d, y + sin(a) * d, rtp) }
+                    }
+                }
+                5 -> {
+                    ripP.color = col; ripP.alpha = ((1f - u) * 240f).toInt(); ripP.strokeWidth = m * 0.006f + 2f
+                    val fr = kotlin.math.floor(el * 20f)
+                    for (j in 0 until 6) {
+                        val a = j * 1.0472f + i
+                        var px = x; var py = y
+                        for (s2 in 1..4) {
+                            val d = m * 0.3f * k * s2 / 4f
+                            val jt = (sin((j * 12.9898f + s2 * 78.233f + fr * 3.1f)) * 43758.545f).let { it - kotlin.math.floor(it) } - 0.5f
+                            val nx = x + cos(a) * d - sin(a) * jt * m * 0.05f
+                            val ny = y + sin(a) * d + cos(a) * jt * m * 0.05f
+                            c.drawLine(px, py, nx, ny, ripP); px = nx; py = ny
+                        }
+                    }
+                }
+                6 -> {
+                    val half = m * 0.04f * (((k * 8f).toInt()) + 1)
+                    ripP.color = col; ripP.alpha = ((1f - u) * 230f).toInt(); ripP.strokeWidth = m * 0.008f + 2f
+                    c.drawRect(x - half, y - half, x + half, y + half, ripP)
+                }
+                7 -> for (j in 0..2) {
+                    val kk = (k - j * 0.15f).coerceIn(0f, 1f)
+                    ripP.color = col; ripP.alpha = ((1f - kk) * 160f).toInt(); ripP.strokeWidth = 2f
+                    c.drawCircle(x, y, m * 0.4f * kk, ripP)
+                }
+                8 -> { ripP.style = Paint.Style.FILL; ripP.color = col; ripP.alpha = ((1f - u) * (1f - u) * 150f).toInt(); c.drawCircle(x, y, m * 0.18f * (0.3f + k), ripP) }
+                else -> for (j in 0 until 6) {
+                    ripP.color = col; ripP.alpha = ((1f - u) * 210f).toInt(); ripP.strokeWidth = 2f
+                    c.drawCircle(x + (j - 2.5f) * m * 0.04f, y - m * 0.3f * k * (0.5f + 0.1f * j), m * 0.012f * (1 + j % 3), ripP)
+                }
+            }
         }
     }
 
@@ -932,6 +1020,18 @@ class Renderer(private val ctx: Context, private val prefs: Prefs) {
         artPass(c, s, curved, 0f, 0f)
         wp.shader = null
         c.restore()
+    }
+
+    /** Рисует один виджет на весь холст для настоящих виджетов рабочего стола: размер подгоняется под ячейку. */
+    fun drawSingleWidget(c: Canvas, w: Float, h: Float, t: Float, src: Wdg) {
+        tickTime()
+        val wd = Widgets.fromJson(Widgets.toJson(src))
+        wd.x = 0.5f; wd.y = 0.5f; wd.size = 1f; wd.scr = 0
+        plateSize(wd, min(w, h) * 0.06f)
+        val k = min(w * 0.46f / max(pz[0], 1f), h * 0.46f / max(pz[1], 1f)).coerceIn(0.2f, 9f)
+        wd.size = k
+        pairOn = false; scrK = 1f
+        one(c, w, h, t, wd)
     }
 
     private fun clock(c: Canvas, t: Float, u: Float, wd: Wdg, col: Int) {

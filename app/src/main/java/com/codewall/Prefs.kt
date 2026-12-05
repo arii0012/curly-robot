@@ -87,6 +87,31 @@ class Prefs(ctx: Context, name: String = "cfg") {
     var dockAuto: Boolean get() = sb("dockAuto", false); set(v) = pb("dockAuto", v)
     var colGlow: Int get() = si("colGlow", 0); set(v) = pi("colGlow", v)
     var colShadow: Int get() = si("colShadow", 0); set(v) = pi("colShadow", v)
+    // 3D: радуга, управление пальцем, фото-рельеф
+    var modelTouch: Boolean get() = sb("modelTouch", false); set(v) = pb("modelTouch", v)
+    var modelRbSat: Float get() = sf("modelRbSat", 0.65f); set(v) = pf("modelRbSat", v)
+    var modelRbBright: Float get() = sf("modelRbBright", 1f); set(v) = pf("modelRbBright", v)
+    var modelRbSpeed: Float get() = sf("modelRbSpeed", 1f); set(v) = pf("modelRbSpeed", v)
+    var modelRbScale: Float get() = sf("modelRbScale", 1f); set(v) = pf("modelRbScale", v)
+    var reliefImg: String get() = ss("reliefImg", ""); set(v) = ps("reliefImg", v)
+    var reliefDepth: Float get() = sf("reliefDepth", 0.4f); set(v) = pf("reliefDepth", v)
+    var reliefGrid: Int get() = si("reliefGrid", 44); set(v) = pi("reliefGrid", v)
+    var reliefMode: Int get() = si("reliefMode", 0); set(v) = pi("reliefMode", v)
+    var reliefInvert: Boolean get() = sb("reliefInvert", false); set(v) = pb("reliefInvert", v)
+    var reliefSmooth: Int get() = si("reliefSmooth", 1); set(v) = pi("reliefSmooth", v)
+    var reliefColor: Boolean get() = sb("reliefColor", true); set(v) = pb("reliefColor", v)
+    // ночной режим и рябь
+    var nightFrom: Int get() = si("nightFrom", 1320); set(v) = pi("nightFrom", v)
+    var nightTo: Int get() = si("nightTo", 420); set(v) = pi("nightTo", v)
+    var nightLevel: Float get() = sf("nightLevel", 0.45f); set(v) = pf("nightLevel", v)
+    var nightWarm: Float get() = sf("nightWarm", 0.3f); set(v) = pf("nightWarm", v)
+    var nightFade: Int get() = si("nightFade", 30); set(v) = pi("nightFade", v)
+    var nightPreview: Boolean get() = sb("nightPreview", false); set(v) = pb("nightPreview", v)
+    var rippleStyle: Int get() = si("rippleStyle", 0); set(v) = pi("rippleStyle", v)
+    var asciiQuality: Int get() = si("asciiQuality", 1); set(v) = pi("asciiQuality", v)
+    // установка и устойчивость обоев
+    var applyTarget: Int get() = si("applyTarget", 0); set(v) = pi("applyTarget", v)
+    var wpEnabled: Boolean get() = sb("wpEnabled", false); set(v) = pb("wpEnabled", v)
     // ASCII-режим
     var asciiOn: Boolean get() = sb("asciiOn", false); set(v) = pb("asciiOn", v)
     var asciiCols: Int get() = si("asciiCols", 90); set(v) = pi("asciiCols", v)
@@ -118,6 +143,7 @@ class Prefs(ctx: Context, name: String = "cfg") {
     var brushParticles: Boolean get() = sb("brushParticles", true); set(v) = pb("brushParticles", v)
     var brushColor: Int get() = si("brushColor", 0xFFFF2D6F.toInt()); set(v) = pi("brushColor", v)
     var brushWidth: Float get() = sf("brushWidth", 4f); set(v) = pf("brushWidth", v)
+    var brushStyle: Int get() = si("brushStyle", 0); set(v) = pi("brushStyle", v)
     // 3D-модели
     var modelId: String get() = ss("modelId", "m:0"); set(v) = ps("modelId", v)
     var modelStyle: Int get() = si("modelStyle", 0); set(v) = pi("modelStyle", v)
@@ -175,7 +201,7 @@ class Prefs(ctx: Context, name: String = "cfg") {
             0xFFE040FB.toInt(), 0xFFFF8FC7.toInt(), 0xFFB0B8C0.toInt(), 0xFF8B5E3C.toInt()
         )
         val SKIP = setOf("backup", "author", "shuffleAt", "shuffleIdx", "prevLive", "prevStatic")
-        val PRESET_SKIP = SKIP + setOf("skin", "accentCustom", "corners", "skinWithTheme", "shuffle", "hud", "uiAnim", "customH", "customS", "customV", "customA", "skinV2", "tutSeen", "tutHide", "tutSteps", "dockSide", "dockGlass", "dockRadius", "dockIcon", "dockAuto")
-        val RELOAD_KEYS = setOf("scene", "shapeA", "shapeB", "stamp", "quality", "target", "words", "message", "label", "density", "colorInt", "planetStyle", "ring", "codeText", "holeRings", "giftShape", "heartShape", "galVar", "mxVar", "moon", "modelId", "modelAxis", "asciiImg")
+        val PRESET_SKIP = SKIP + setOf("skin", "accentCustom", "corners", "skinWithTheme", "shuffle", "hud", "uiAnim", "customH", "customS", "customV", "customA", "skinV2", "tutSeen", "tutHide", "tutSteps", "dockSide", "dockGlass", "dockRadius", "dockIcon", "dockAuto", "applyTarget", "wpEnabled")
+        val RELOAD_KEYS = setOf("scene", "shapeA", "shapeB", "stamp", "quality", "target", "words", "message", "label", "density", "colorInt", "planetStyle", "ring", "codeText", "holeRings", "giftShape", "heartShape", "galVar", "mxVar", "moon", "modelId", "modelAxis", "asciiImg", "reliefImg", "reliefDepth", "reliefGrid", "reliefMode", "reliefInvert", "reliefSmooth", "reliefColor")
     }
 }

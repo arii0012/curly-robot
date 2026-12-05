@@ -341,6 +341,70 @@ object MeshKit {
         return m.cleaned()
     }
 
+    private fun blur3(h: FloatArray, w: Int, hh: Int): FloatArray {
+        val o = FloatArray(h.size)
+        for (j in 0 until hh) for (i in 0 until w) {
+            var sum = 0f; var n = 0
+            for (dj in -1..1) for (di in -1..1) { val x = i + di; val y = j + dj; if (x in 0 until w && y in 0 until hh) { sum += h[y * w + x]; n++ } }
+            o[j * w + i] = sum / n
+        }
+        return o
+    }
+
+    /**
+     * Фото → 3D-рельеф: яркость превращается в высоту, цвета фото переходят в цвета граней.
+     * mode: 0 плоскость, 1 шар, 2 цилиндр. Поверхность открытая, видна с обеих сторон.
+     */
+    fun fromRelief(src: android.graphics.Bitmap, mode: Int, depth: Float, grid: Int, invert: Boolean, smooth: Int, useColor: Boolean): Mesh {
+        val asp = src.width.toFloat() / max(1, src.height)
+        val g = grid.coerceIn(12, 72)
+        val gw = if (asp >= 1f) g else max(8, (g * asp).toInt())
+        val gh = if (asp >= 1f) max(8, (g / asp).toInt()) else g
+        val sm = android.graphics.Bitmap.createScaledBitmap(src, gw, gh, true)
+        val px = IntArray(gw * gh)
+        sm.getPixels(px, 0, gw, 0, 0, gw, gh)
+        if (sm !== src) sm.recycle()
+        var hg = FloatArray(gw * gh) { i -> val c = px[i]; (((c shr 16) and 255) * 0.299f + ((c shr 8) and 255) * 0.587f + (c and 255) * 0.114f) / 255f }
+        repeat(smooth.coerceIn(0, 6)) { hg = blur3(hg, gw, gh) }
+        if (invert) for (i in hg.indices) hg[i] = 1f - hg[i]
+        val b = B()
+        val md = sqrt(asp * asp + 1f)
+        val k = 1f / (1f + depth * 0.5f)
+        for (j in 0 until gh) for (i in 0 until gw) {
+            val u = i / (gw - 1f); val vv = j / (gh - 1f)
+            val hh = hg[j * gw + i] * depth
+            when (mode) {
+                1 -> {
+                    val lon = u * TAU; val lat = (0.5f - vv) * PI.toFloat() * 0.96f
+                    val r = (1f + hh * 0.5f) * k
+                    b.vert(r * cos(lat) * sin(lon), r * sin(lat), r * cos(lat) * cos(lon))
+                }
+                2 -> {
+                    val lon = u * TAU
+                    val r = (1f + hh * 0.5f) * k
+                    b.vert(r * sin(lon), (0.5f - vv) * 2f * k * (if (asp >= 1f) 1f / asp else 1f), r * cos(lon))
+                }
+                else -> b.vert((u - 0.5f) * 2f * asp / md, (0.5f - vv) * 2f / md, (hh - depth * 0.5f) / md)
+            }
+        }
+        val cols = IntArray((gw - 1) * (gh - 1) * 2)
+        var q = 0
+        for (j in 0 until gh - 1) for (i in 0 until gw - 1) {
+            val a = j * gw + i; val bb = (j + 1) * gw + i; val c = (j + 1) * gw + i + 1; val d = j * gw + i + 1
+            b.tri(a, bb, c); b.tri(a, c, d)
+            cols[q++] = avgCol(px[a], px[bb], px[c]); cols[q++] = avgCol(px[a], px[c], px[d])
+        }
+        val m = b.mesh()
+        m.open = true
+        if (useColor) m.triCol = cols
+        return m
+    }
+
+    private fun avgCol(a: Int, b: Int, c: Int): Int =
+        (0xFF shl 24) or ((((a shr 16) and 255) + ((b shr 16) and 255) + ((c shr 16) and 255)) / 3 shl 16) or
+            ((((a shr 8) and 255) + ((b shr 8) and 255) + ((c shr 8) and 255)) / 3 shl 8) or
+            (((a and 255) + (b and 255) + (c and 255)) / 3)
+
     /** Фигура-маска → объёмная модель: клетки выдавливаются, верх и низ склеены в полосы, боковые стенки по контуру. */
     fun fromMask(mask: Mask, depthPct: Int): Mesh {
         val cols = mask.cols; val rows = mask.rows

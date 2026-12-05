@@ -301,6 +301,9 @@ class Ui(private val a: Activity) {
         c.addView(CapsuleSlider(a, this, label, lo, hi, v0, fmt, onV), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(4) })
     }
 
+    /** Диалог в стиле темы приложения. */
+    fun dialog(): ThemedDialog = ThemedDialog(a, this)
+
     /** Раскрывающийся поиск с неоновой обводкой. */
     fun search(c: LinearLayout, hint: String, onChange: (String) -> Unit) {
         c.addView(NeonSearch(a, this, hint, onChange), LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_desc_small">Настраиваемый виджет 2×2: часы, дата, батарея, текст и другое</string>
+    <string name="widget_desc_medium">Настраиваемый виджет 4×2: любой тип, цвет, шрифт и эффекты</string>
+    <string name="widget_desc_wide">Настраиваемый виджет 4×1: полоса с часами, датой или текстом</string>
+</resources>

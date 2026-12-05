@@ -52,7 +52,13 @@ class CodeWallpaperService : WallpaperService() {
                             Presets.apply(this@CodeWallpaperService, prefs, l[idx].file)
                         }
                     }
-                    4 -> prefs.colorInt = (Prefs.PALETTE + Prefs.PALETTE2).random()
+                    4 -> {
+                        val c = (Prefs.PALETTE + Prefs.PALETTE2).random()
+                        prefs.colorInt = c
+                        val l = Widgets.load(prefs)
+                        for (w in l) w.color = c
+                        Widgets.save(prefs, l)
+                    }
                 }
             } catch (e: Throwable) { logErr("Двойной тап", e) }
         }
@@ -184,7 +190,7 @@ class CodeWallpaperService : WallpaperService() {
                     if (prefs.touch) renderer.poke(e.x, e.y)
                     wake()
                 }
-                MotionEvent.ACTION_MOVE -> if (wants3D()) {
+                MotionEvent.ACTION_MOVE -> if (wants3D() && prefs.modelTouch) {
                     // вращение 3D-модели свайпом, с инерцией
                     renderer.swipe(e.x - tx, e.y - ty)
                     tx = e.x; ty = e.y

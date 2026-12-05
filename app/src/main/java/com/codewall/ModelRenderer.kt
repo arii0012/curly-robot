@@ -60,23 +60,44 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
     private var pixBmp: Bitmap? = null
     private var pixCanvas: Canvas? = null
     private var pixPx = IntArray(0)
+    private val NB = 12
+    private var eBucket = IntArray(0)
+    private var vBucket = IntArray(0)
+    private val bCnt = IntArray(12)
+    private val bOff = IntArray(12)
+
+    private fun rbColor(v: Float, t: Float): Int {
+        hsvT[0] = (((v * 360f * prefs.modelRbScale + t * 30f * prefs.modelRbSpeed) % 360f) + 360f) % 360f
+        hsvT[1] = prefs.modelRbSat; hsvT[2] = prefs.modelRbBright
+        return Color.HSVToColor(hsvT)
+    }
+
+    /** Положение 0..1 для радуги: 1 высота, 2 вокруг по экрану, 3 глубина, 4 вокруг оси. */
+    private fun rbV(mode: Int, x: Float, y: Float, z: Float): Float = when (mode) {
+        1 -> (y + 1f) / 2f
+        2 -> atan2(y, x) / 6.2832f + 0.5f
+        3 -> (z + 1f) / 2f
+        else -> atan2(x, z) / 6.2832f + 0.5f
+    }.coerceIn(0f, 0.999f)
 
     /** Собирает модель под текущее качество: упрощает до бюджета треугольников и готовит нормали и рёбра. */
     fun build() {
         val full = ModelStore.resolve(ctx, prefs.modelId) ?: Mesh.builtin(0)
         val q = when (prefs.quality) { 0 -> 0.5f; 2 -> 1.6f; else -> 1f }
         val budget = (2500f * q * PerformanceGuard.scale).toInt().coerceAtLeast(300)
-        var m = full.axisFixed(prefs.modelAxis)
-        if (m.triCount > budget) m = m.decimated(budget)
+        var m = if (full.open) full else full.axisFixed(prefs.modelAxis)
+        if (!m.open && m.triCount > budget) m = m.decimated(budget)
         val p = m.prepare()
         prep = p
         val vc = m.vertCount; val tc = m.triCount
         if (rx.size != vc) {
             rx = FloatArray(vc); ry = FloatArray(vc); pz = FloatArray(vc); px = FloatArray(vc); py = FloatArray(vc)
             dotN = FloatArray(vc * 2); dotM = FloatArray(vc * 2); dotF = FloatArray(vc * 2)
+            vBucket = IntArray(vc)
         }
         if (rnx.size != tc) { rnx = FloatArray(tc); rny = FloatArray(tc); rnz = FloatArray(tc); keys = LongArray(tc) }
         edgeBuf = FloatArray(p.edges.size * 2)
+        eBucket = IntArray(p.edges.size / 2)
     }
 
     /** Движение пальца по экрану: dx, dy в пикселях. Даёт поворот с инерцией. */
@@ -136,7 +157,29 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
         c.drawBitmap(b, null, rect, pixPaint)
     }
 
-    private fun drawDots(c: Canvas, vc: Int, s: Float, base: Int) {
+    private fun drawDots(c: Canvas, vc: Int, s: Float, base: Int, t: Float) {
+        val cm = prefs.modelColor
+        if (cm != 0) {
+            java.util.Arrays.fill(bCnt, 0)
+            for (i in 0 until vc) {
+                val bk = (rbV(cm, rx[i], ry[i], pz[i]) * NB).toInt().coerceIn(0, NB - 1)
+                vBucket[i] = bk; bCnt[bk]++
+            }
+            var o = 0
+            for (k in 0 until NB) { bOff[k] = o; o += bCnt[k] }
+            java.util.Arrays.fill(bCnt, 0)
+            for (i in 0 until vc) {
+                val bk = vBucket[i]; val pos = (bOff[bk] + bCnt[bk]++) * 2
+                dotM[pos] = px[i]; dotM[pos + 1] = py[i]
+            }
+            edgeP.strokeWidth = s * 0.02f
+            for (k in 0 until NB) {
+                if (bCnt[k] == 0) continue
+                edgeP.color = withAlpha(rbColor((k + 0.5f) / NB, t), 235)
+                c.drawPoints(dotM, bOff[k] * 2, bCnt[k] * 2, edgeP)
+            }
+            return
+        }
         var nn = 0; var nm = 0; var nf = 0
         for (i in 0 until vc) {
             val z = pz[i]
@@ -199,7 +242,7 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
                 val gx = (rx[a] + rx[b] + rx[cc]) / 3f
                 val gy = (ry[a] + ry[b] + ry[cc]) / 3f
                 val gz = (pz[a] + pz[b] + pz[cc]) / 3f
-                if (opaque && nx1 * (-gx) + ny2 * (-gy) + nz2 * (cam - gz) <= 0f) continue
+                if (opaque && !m.open && nx1 * (-gx) + ny2 * (-gy) + nz2 * (cam - gz) <= 0f) continue
                 keys[nk++] = (((gz + 4f) * 100000f).toLong().coerceAtLeast(0L) shl 24) or ti.toLong()
             }
             java.util.Arrays.sort(keys, 0, nk)
@@ -241,10 +284,12 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
                 val fr = 1f - min(1f, abs(nz))
                 val fr2 = fr * fr
                 var tr = br; var tg = bg; var tb = bb
+                val tcol = m.triCol
+                if (tcol != null) { val pc = tcol[ti]; tr = ((pc shr 16) and 255).toFloat(); tg = ((pc shr 8) and 255).toFloat(); tb = (pc and 255).toFloat() }
                 if (cm != 0) {
-                    val hue = if (cm == 1) (ry[a] + ry[b] + ry[cc]) / 3f * 120f + 180f + t * 30f else atan2(ny, nx) * 57.3f + 180f + t * 30f
-                    hsvT[0] = ((hue % 360f) + 360f) % 360f; hsvT[1] = 0.6f; hsvT[2] = 1f
-                    val hc = Color.HSVToColor(hsvT)
+                    val gxx = (rx[a] + rx[b] + rx[cc]) / 3f; val gyy = (ry[a] + ry[b] + ry[cc]) / 3f; val gzz = (pz[a] + pz[b] + pz[cc]) / 3f
+                    val vv = when (cm) { 1 -> (gyy + 1f) / 2f; 2 -> atan2(ny, nx) / 6.2832f + 0.5f; 3 -> (gzz + 1f) / 2f; else -> atan2(gxx, gzz) / 6.2832f + 0.5f }
+                    val hc = rbColor(vv.coerceIn(0f, 0.999f), t)
                     tr = Color.red(hc).toFloat(); tg = Color.green(hc).toFloat(); tb = Color.blue(hc).toFloat()
                 }
                 val r: Float; val g: Float; val b2: Float; val al: Int
@@ -283,22 +328,45 @@ class ModelRenderer(private val ctx: Context, private val prefs: Prefs) {
 
         if (style in 1..4) {
             val e = pr.edges
-            var ne = 0
-            var i = 0
-            while (i < e.size) {
-                val a = e[i]; val b = e[i + 1]
-                edgeBuf[4 * ne] = px[a]; edgeBuf[4 * ne + 1] = py[a]; edgeBuf[4 * ne + 2] = px[b]; edgeBuf[4 * ne + 3] = py[b]
-                ne++; i += 2
-            }
+            val ecount = e.size / 2
             edgeP.strokeWidth = max(1f, s * (if (style == 1) 0.008f else 0.005f))
             val flicker = if (style == 2 && sin(t * 47f) * sin(t * 13f) > 0.97f) 0.5f else 1f
-            val ec = when (style) { 1 -> base; 2 -> mixc(base, Color.WHITE, 0.3f); 3 -> mixc(base, Color.WHITE, 0.5f); else -> Color.WHITE }
             val ea = when (style) { 1 -> 230; 2 -> 200; 3 -> 110; else -> 90 }
-            edgeP.color = (ec and 0x00FFFFFF) or ((ea * flicker).toInt() shl 24)
-            c.drawLines(edgeBuf, 0, ne * 4, edgeP)
+            if (cm != 0) {
+                java.util.Arrays.fill(bCnt, 0)
+                for (q in 0 until ecount) {
+                    val a = e[2 * q]; val b = e[2 * q + 1]
+                    val bk = (rbV(cm, (rx[a] + rx[b]) / 2f, (ry[a] + ry[b]) / 2f, (pz[a] + pz[b]) / 2f) * NB).toInt().coerceIn(0, NB - 1)
+                    eBucket[q] = bk; bCnt[bk]++
+                }
+                var o = 0
+                for (k in 0 until NB) { bOff[k] = o; o += bCnt[k] }
+                java.util.Arrays.fill(bCnt, 0)
+                for (q in 0 until ecount) {
+                    val a = e[2 * q]; val b = e[2 * q + 1]
+                    val bk = eBucket[q]; val pos = (bOff[bk] + bCnt[bk]++) * 4
+                    edgeBuf[pos] = px[a]; edgeBuf[pos + 1] = py[a]; edgeBuf[pos + 2] = px[b]; edgeBuf[pos + 3] = py[b]
+                }
+                for (k in 0 until NB) {
+                    if (bCnt[k] == 0) continue
+                    edgeP.color = withAlpha(rbColor((k + 0.5f) / NB, t), (ea * flicker).toInt())
+                    c.drawLines(edgeBuf, bOff[k] * 4, bCnt[k] * 4, edgeP)
+                }
+            } else {
+                var ne = 0
+                var i = 0
+                while (i < e.size) {
+                    val a = e[i]; val b = e[i + 1]
+                    edgeBuf[4 * ne] = px[a]; edgeBuf[4 * ne + 1] = py[a]; edgeBuf[4 * ne + 2] = px[b]; edgeBuf[4 * ne + 3] = py[b]
+                    ne++; i += 2
+                }
+                val ec = when (style) { 1 -> base; 2 -> mixc(base, Color.WHITE, 0.3f); 3 -> mixc(base, Color.WHITE, 0.5f); else -> Color.WHITE }
+                edgeP.color = (ec and 0x00FFFFFF) or ((ea * flicker).toInt() shl 24)
+                c.drawLines(edgeBuf, 0, ne * 4, edgeP)
+            }
         }
 
-        if (style == 7) drawDots(c, vc, s, base)
+        if (style == 7) drawDots(c, vc, s, base, t)
 
         if (style == 2) {
             var n = 0

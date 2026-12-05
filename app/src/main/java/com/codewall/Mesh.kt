@@ -27,6 +27,11 @@ class Prepared(val mesh: Mesh, val tn: FloatArray, val edges: IntArray)
 
 /** Треугольная сетка: v — x,y,z вершин подряд, t — тройки индексов вершин. */
 class Mesh(val v: FloatArray, val t: IntArray) {
+    /** Цвета граней (для рельефа из фото). */
+    var triCol: IntArray? = null
+    /** Открытая поверхность (рельеф): грани видны с обеих сторон. */
+    var open = false
+
     val vertCount: Int get() = v.size / 3
     val triCount: Int get() = t.size / 3
 
